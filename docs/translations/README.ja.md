@@ -137,7 +137,7 @@
 
 <p align="center">
   <a href="https://www.phoenixframework.org"><img src="https://img.shields.io/badge/Phoenix-FD4F00?style=for-the-badge&logo=phoenixframework&logoColor=white" alt="Phoenix"></a>
-  <a href="https://elixir-lang.org"><img src="https://img.shields.io/badge/Elixir_1.15+-4B275F?style=for-the-badge&logo=elixir&logoColor=white" alt="Elixir 1.15+"></a>
+  <a href="https://elixir-lang.org"><img src="https://img.shields.io/badge/Elixir_1.18+-4B275F?style=for-the-badge&logo=elixir&logoColor=white" alt="Elixir 1.18+"></a>
   <a href="https://inertiajs.com"><img src="https://img.shields.io/badge/Inertia-9553E9?style=for-the-badge&logo=inertia&logoColor=white" alt="Inertia"></a>
   <a href="https://vuejs.org"><img src="https://img.shields.io/badge/Vue_3-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white" alt="Vue 3"></a>
 </p>
@@ -152,7 +152,7 @@
 mix ecto.migrate -r MyApp.SupportRepo --migrations-path deps/escalated/priv/repo/migrations
 ```
 
-`mix.exs` の `deps` に依存関係を追加し、パッケージのマイグレーションを実行してから、ルーターに `use Escalated.Router` を書きます。Elixir 1.15 以上と Ecto SQL 3.14 以上が必要です。ルーターのパイプラインについては[スタートガイド](../getting-started.md)を参照してください。
+`mix.exs` の `deps` に依存関係を追加し、パッケージのマイグレーションを実行してから、ルーターに `use Escalated.Router` を書きます。Elixir 1.18 以上と Ecto SQL 3.14 以上が必要です。ルーターのパイプラインについては[スタートガイド](../getting-started.md)を参照してください。
 
 ## 詳しく知る
 

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Upgrading
+- **Elixir 1.18+ and OTP 26+ are now required** (was Elixir 1.15+). `assent` 0.4, used for OAuth 2 / OIDC sign-in, needs them. Host applications on Elixir 1.15-1.17 must upgrade Elixir before taking this release.
+- **OAuth 2 / OIDC sign-in: nothing to change in the SSO settings.** The provider uses assent's OAuth 2 strategy and reads `sso_oauth_userinfo_url` as JSON, as before. assent 0.4's new `:userinfo_signed_response_alg` requirement applies to its OIDC strategy, which Escalated does not use; a signed (JWT) UserInfo response was not accepted before and still is not.
+- **If you set `config :escalated, sso: [http_adapter: ...]`:** assent 0.4 removed `Assent.HTTPAdapter.Finch`; name `Assent.HTTPAdapter.Req`, `Assent.HTTPAdapter.Httpc` or your own adapter instead. A custom `Assent.HTTPAdapter` keeps the same `request/5` callback. Hosts that call assent directly should read assent's 0.4.0 changelog (renamed exceptions, `:auth_method` deprecated, `JSON` as the default JSON library).
+- `:inets` and `:ssl` need no `:extra_applications` entry for SSO; assent starts them.
+
+### Changed
+- **Dependencies:** `assent` `~> 0.4.0` (was `~> 0.3.1`), locked at 0.4.0. The OAuth 2 token request now passes `:client_authentication_method` instead of the deprecated `:auth_method` (same `client_secret_post` with a secret, no client authentication without one).
+- CI, the release workflow and the demo Docker image build on Elixir 1.18 / OTP 26.
 
 ## [0.2.15] - 2026-11-25
 ### Upgrading

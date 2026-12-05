@@ -137,7 +137,7 @@
 
 <p align="center">
   <a href="https://www.phoenixframework.org"><img src="https://img.shields.io/badge/Phoenix-FD4F00?style=for-the-badge&logo=phoenixframework&logoColor=white" alt="Phoenix"></a>
-  <a href="https://elixir-lang.org"><img src="https://img.shields.io/badge/Elixir_1.15+-4B275F?style=for-the-badge&logo=elixir&logoColor=white" alt="Elixir 1.15+"></a>
+  <a href="https://elixir-lang.org"><img src="https://img.shields.io/badge/Elixir_1.18+-4B275F?style=for-the-badge&logo=elixir&logoColor=white" alt="Elixir 1.18+"></a>
   <a href="https://inertiajs.com"><img src="https://img.shields.io/badge/Inertia-9553E9?style=for-the-badge&logo=inertia&logoColor=white" alt="Inertia"></a>
   <a href="https://vuejs.org"><img src="https://img.shields.io/badge/Vue_3-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white" alt="Vue 3"></a>
 </p>
@@ -152,7 +152,7 @@
 mix ecto.migrate -r MyApp.SupportRepo --migrations-path deps/escalated/priv/repo/migrations
 ```
 
-`mix.exs`의 `deps`에 의존성을 추가하고, 패키지 마이그레이션을 실행한 다음, 라우터에 `use Escalated.Router`를 추가하세요. Elixir 1.15 이상과 Ecto SQL 3.14 이상이 필요합니다. 라우터 파이프라인은 [시작 가이드](../getting-started.md)에서 다룹니다.
+`mix.exs`의 `deps`에 의존성을 추가하고, 패키지 마이그레이션을 실행한 다음, 라우터에 `use Escalated.Router`를 추가하세요. Elixir 1.18 이상과 Ecto SQL 3.14 이상이 필요합니다. 라우터 파이프라인은 [시작 가이드](../getting-started.md)에서 다룹니다.
 
 ## 더 알아보기
 
