@@ -137,7 +137,7 @@
 
 <p align="center">
   <a href="https://www.phoenixframework.org"><img src="https://img.shields.io/badge/Phoenix-FD4F00?style=for-the-badge&logo=phoenixframework&logoColor=white" alt="Phoenix"></a>
-  <a href="https://elixir-lang.org"><img src="https://img.shields.io/badge/Elixir_1.15+-4B275F?style=for-the-badge&logo=elixir&logoColor=white" alt="Elixir 1.15+"></a>
+  <a href="https://elixir-lang.org"><img src="https://img.shields.io/badge/Elixir_1.18+-4B275F?style=for-the-badge&logo=elixir&logoColor=white" alt="Elixir 1.18+"></a>
   <a href="https://inertiajs.com"><img src="https://img.shields.io/badge/Inertia-9553E9?style=for-the-badge&logo=inertia&logoColor=white" alt="Inertia"></a>
   <a href="https://vuejs.org"><img src="https://img.shields.io/badge/Vue_3-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white" alt="Vue 3"></a>
 </p>
@@ -152,7 +152,7 @@
 mix ecto.migrate -r MyApp.SupportRepo --migrations-path deps/escalated/priv/repo/migrations
 ```
 
-Adicione a dependência em `deps` no `mix.exs`, rode as migrations do pacote e depois coloque `use Escalated.Router` no seu router. Requer Elixir 1.15+ e Ecto SQL 3.14+. O [guia de primeiros passos](../getting-started.md) explica os pipelines do router.
+Adicione a dependência em `deps` no `mix.exs`, rode as migrations do pacote e depois coloque `use Escalated.Router` no seu router. Requer Elixir 1.18+ e Ecto SQL 3.14+. O [guia de primeiros passos](../getting-started.md) explica os pipelines do router.
 
 ## Saiba mais
 

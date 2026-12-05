@@ -199,10 +199,12 @@ permissions is on.
 `state` kept in the session and PKCE `S256`. The code is exchanged at
 `sso_oauth_token_url` server to server (with the client secret, when one is
 set) and the profile read from `sso_oauth_userinfo_url` with the access
-token. A missing or mismatched `state`, an IdP `error`, or a profile with
-`email_verified: false` is refused. Requests use `:httpc` with the peer
-certificate and host name verified; name another `Assent.HTTPAdapter` with
-`sso: [http_adapter: ...]`.
+token. The userinfo endpoint must answer with JSON; a signed (JWT) UserInfo
+response is not accepted. A missing or mismatched `state`, an IdP `error`,
+or a profile with `email_verified: false` is refused. Requests use `:httpc`
+with the peer certificate and host name verified; name another
+`Assent.HTTPAdapter` with `sso: [http_adapter: ...]` (assent 0.4 has no
+Finch adapter; `Assent.HTTPAdapter.Req` is one alternative).
 
 **JWT** (`joken` on `jose`). The IdP sends the user back to the callback with
 `jwt` (query or form). The algorithm is pinned to `sso_jwt_algorithm` (HS256,

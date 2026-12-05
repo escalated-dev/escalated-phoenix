@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM elixir:1.17-alpine AS builder
+FROM elixir:1.18-alpine AS builder
 
 RUN apk add --no-cache build-base git postgresql-client nodejs npm inotify-tools
 

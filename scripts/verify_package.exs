@@ -89,7 +89,7 @@ defmodule Escalated.PackageProbe do
     defmodule PackageConsumer.MixProject do
       use Mix.Project
       def project do
-        [app: :package_consumer, version: "0.0.0", elixir: "~> 1.15",
+        [app: :package_consumer, version: "0.0.0", elixir: "~> 1.18",
          deps: [{:escalated, path: #{inspect(package)}}, {:decimal, "== #{decimal}"}]]
       end
       def application, do: [extra_applications: [:logger]]

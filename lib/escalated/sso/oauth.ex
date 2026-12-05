@@ -93,7 +93,7 @@ defmodule Escalated.Sso.OAuth do
     [
       client_id: settings["sso_oauth_client_id"] || "",
       client_secret: secret,
-      auth_method: if(secret == "", do: nil, else: :client_secret_post),
+      client_authentication_method: if(secret == "", do: nil, else: :client_secret_post),
       base_url: base(authorize_url),
       authorize_url: authorize_url,
       token_url: settings["sso_oauth_token_url"] || "",
