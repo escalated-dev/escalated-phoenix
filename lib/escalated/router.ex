@@ -357,6 +357,11 @@ defmodule Escalated.Router do
           # ahead of the :reference routes; `alias: false` because the
           # controller is shared with the admin scope.
           post "/tickets/bulk", Escalated.Controllers.BulkActionController, :bulk, alias: false
+          # AI assist (docs/ai-assist.md): 404 while it is off.
+          post "/ai/rewrite", AiAssistController, :rewrite
+          post "/tickets/:reference/ai/suggest-reply", AiAssistController, :suggest_reply
+          post "/tickets/:reference/ai/summarize", AiAssistController, :summarize
+
           get "/tickets/:reference", TicketController, :show
           # escalated.agent.tickets.update: subject, description, custom_fields.
           put "/tickets/:reference", TicketController, :update
@@ -848,6 +853,17 @@ defmodule Escalated.Router do
       get "/settings", SettingsController, :index
       post "/settings", SettingsController, :update
       put "/settings", SettingsController, :update
+
+      # AI assist (docs/ai-assist.md). The page stays reachable while the
+      # feature is off, so an admin can set it up and turn it on.
+      get "/settings/ai", AiAssistSettingsController, :index
+      post "/settings/ai", AiAssistSettingsController, :update
+      get "/settings/ai/usage", AiAssistSettingsController, :usage
+      post "/settings/ai/test", AiAssistSettingsController, :test
+      post "/settings/ai/models", AiAssistSettingsController, :models
+      post "/settings/ai/connections", AiAssistSettingsController, :store_connection
+      put "/settings/ai/connections/:id", AiAssistSettingsController, :update_connection
+      delete "/settings/ai/connections/:id", AiAssistSettingsController, :destroy_connection
 
       # CSAT settings (question text, scale, delivery trigger, delay).
       get "/settings/csat", CsatSettingsController, :index
