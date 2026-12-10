@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **If you set `config :escalated, sso: [http_adapter: ...]`:** assent 0.4 removed `Assent.HTTPAdapter.Finch`; name `Assent.HTTPAdapter.Req`, `Assent.HTTPAdapter.Httpc` or your own adapter instead. A custom `Assent.HTTPAdapter` keeps the same `request/5` callback. Hosts that call assent directly should read assent's 0.4.0 changelog (renamed exceptions, `:auth_method` deprecated, `JSON` as the default JSON library).
 - `:inets` and `:ssl` need no `:extra_applications` entry for SSO; assent starts them.
 
+### Added
+- AI assist for agents, off by default (`docs/ai-assist.md`): Suggest reply, Summarize and Rewrite on the agent ticket page, through an OpenAI-compatible or Anthropic connection that an admin adds under Admin > Settings > AI assist. Two new tables, `{prefix}ai_connections` and `{prefix}ai_requests` (run the migrations). API keys and any logged prompt text are encrypted with `Escalated.Types.EncryptedString`, so storing a key needs `:two_factor_secret` or `:guest_access_secret` (32 bytes or more). While it is off the AI routes answer 404, the agent ticket page gets `ai: null` and nothing is sent anywhere.
+
 ### Changed
 - **Dependencies:** `assent` `~> 0.4.0` (was `~> 0.3.1`), locked at 0.4.0. The OAuth 2 token request now passes `:client_authentication_method` instead of the deprecated `:auth_method` (same `client_secret_post` with a secret, no client authentication without one).
 - CI, the release workflow and the demo Docker image build on Elixir 1.18 / OTP 26.
