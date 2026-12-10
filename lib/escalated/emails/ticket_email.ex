@@ -32,9 +32,26 @@ defmodule Escalated.Emails.TicketEmail do
       config :escalated,
         email_domain: "support.example.com",
         email_inbound_secret: "hmac-key"  # empty → Reply-To skipped
+
+  ## Agent reply by email
+
+  The builders take two options, both off by default so the mail is exactly
+  what it was before (`Escalated.Notifications` sets them from
+  `Escalated.Services.InboundEmailSettings`):
+
+    * `agent_reply_to: user_id` gives this copy a Reply-To bound to that staff
+      member (`MessageIdUtil.build_agent_reply_to/4`) and a line telling them
+      they can answer by replying or write `#note` for an internal note. A
+      notice also gets the ticket's description, so there is something to
+      answer. Ignored without an inbound secret, or for a user id that cannot
+      be written into an address (that copy keeps the ticket's Reply-To).
+    * `reply_marker: true` starts the body with `##- Reply above this line -##`,
+      where the inbound side cuts quoted history.
   """
 
-  alias Escalated.Services.Email.MessageIdUtil
+  alias Escalated.Services.Email.{MessageIdUtil, QuotedReply}
+
+  @agent_hint "Reply to this email to answer the customer, or start with #note for an internal note."
 
   @doc """
   Returns the configured email branding settings merged with defaults.
@@ -85,13 +102,32 @@ defmodule Escalated.Emails.TicketEmail do
   end
 
   @doc """
+  The Reply-To for one recipient's copy: the agent address for `user_id`
+  when given (see the moduledoc), else `signed_reply_to/1`.
+  """
+  def signed_reply_to(ticket, nil), do: signed_reply_to(ticket)
+
+  def signed_reply_to(ticket, user_id) do
+    agent_reply_to(ticket, user_id) || signed_reply_to(ticket)
+  end
+
+  defp agent_reply_to(_ticket, nil), do: nil
+
+  defp agent_reply_to(ticket, user_id) do
+    case email_inbound_secret() do
+      "" -> nil
+      secret -> MessageIdUtil.build_agent_reply_to(ticket.id, user_id, secret, email_domain())
+    end
+  end
+
+  @doc """
   Returns threading headers for a new ticket notification email.
 
   Sets `Message-ID` (and `Reply-To` when the inbound secret is set).
   """
-  def threading_headers_for_ticket(ticket) do
+  def threading_headers_for_ticket(ticket, recipient_id \\ nil) do
     headers = [{"Message-ID", message_id_for_ticket(ticket)}]
-    with_reply_to(headers, ticket)
+    with_reply_to(headers, ticket, recipient_id)
   end
 
   @doc """
@@ -100,7 +136,7 @@ defmodule Escalated.Emails.TicketEmail do
   Sets `Message-ID`, `In-Reply-To`, `References`, and — when the inbound
   secret is configured — `Reply-To`.
   """
-  def threading_headers_for_reply(ticket, reply) do
+  def threading_headers_for_reply(ticket, reply, recipient_id \\ nil) do
     ticket_mid = message_id_for_ticket(ticket)
     reply_mid = message_id_for_reply(ticket, reply)
 
@@ -110,7 +146,7 @@ defmodule Escalated.Emails.TicketEmail do
       {"References", ticket_mid}
     ]
 
-    with_reply_to(headers, ticket)
+    with_reply_to(headers, ticket, recipient_id)
   end
 
   @doc """
@@ -121,17 +157,32 @@ defmodule Escalated.Emails.TicketEmail do
   joins the thread, and `Reply-To` when the inbound secret is configured. The
   message keeps the Message-ID its mailer gives it.
   """
-  def threading_headers_for_notice(ticket) do
+  def threading_headers_for_notice(ticket, recipient_id \\ nil) do
     ticket_mid = message_id_for_ticket(ticket)
 
-    with_reply_to([{"In-Reply-To", ticket_mid}, {"References", ticket_mid}], ticket)
+    with_reply_to(
+      [{"In-Reply-To", ticket_mid}, {"References", ticket_mid}],
+      ticket,
+      recipient_id
+    )
   end
 
-  defp with_reply_to(headers, ticket) do
-    case signed_reply_to(ticket) do
+  defp with_reply_to(headers, ticket, recipient_id) do
+    case signed_reply_to(ticket, recipient_id) do
       nil -> headers
       reply_to -> headers ++ [{"Reply-To", reply_to}]
     end
+  end
+
+  # What the reply-by-email options add to this copy.
+  defp reply_extras(ticket, opts) do
+    agent_id = Keyword.get(opts, :agent_reply_to)
+
+    %{
+      agent_id: agent_id,
+      marker: Keyword.get(opts, :reply_marker, false) == true,
+      hint: not is_nil(agent_reply_to(ticket, agent_id))
+    }
   end
 
   @doc """
@@ -140,14 +191,16 @@ defmodule Escalated.Emails.TicketEmail do
   def new_ticket_email(ticket, to, opts \\ []) do
     brand = branding()
     subject = Keyword.get(opts, :subject, "[#{ticket.reference}] #{ticket.subject}")
+    extras = reply_extras(ticket, opts)
+    assigns = %{ticket: ticket, branding: brand, extras: extras}
 
     %{
       to: to,
       from: from_address(brand),
       subject: subject,
-      headers: threading_headers_for_ticket(ticket) |> Map.new(),
-      html_body: render_html(:new_ticket, %{ticket: ticket, branding: brand}),
-      text_body: render_text(:new_ticket, %{ticket: ticket, branding: brand})
+      headers: threading_headers_for_ticket(ticket, extras.agent_id) |> Map.new(),
+      html_body: render_html(:new_ticket, assigns),
+      text_body: render_text(:new_ticket, assigns)
     }
   end
 
@@ -157,14 +210,16 @@ defmodule Escalated.Emails.TicketEmail do
   def reply_email(ticket, reply, to, opts \\ []) do
     brand = branding()
     subject = Keyword.get(opts, :subject, "Re: [#{ticket.reference}] #{ticket.subject}")
+    extras = reply_extras(ticket, opts)
+    assigns = %{ticket: ticket, reply: reply, branding: brand, extras: extras}
 
     %{
       to: to,
       from: from_address(brand),
       subject: subject,
-      headers: threading_headers_for_reply(ticket, reply) |> Map.new(),
-      html_body: render_html(:reply, %{ticket: ticket, reply: reply, branding: brand}),
-      text_body: render_text(:reply, %{ticket: ticket, reply: reply, branding: brand})
+      headers: threading_headers_for_reply(ticket, reply, extras.agent_id) |> Map.new(),
+      html_body: render_html(:reply, assigns),
+      text_body: render_text(:reply, assigns)
     }
   end
 
@@ -172,15 +227,55 @@ defmodule Escalated.Emails.TicketEmail do
   Builds a branded notice about a ticket: `lines` are the paragraphs of the
   body. Threaded with `threading_headers_for_notice/1`.
   """
-  def notice_email(ticket, to, subject, lines) when is_list(lines) do
+  def notice_email(ticket, to, subject, lines, opts \\ []) when is_list(lines) do
     brand = branding()
-    assigns = %{ticket: ticket, lines: lines, subject: subject, branding: brand}
+    extras = reply_extras(ticket, opts)
+
+    # A staff copy that can be answered by email shows what to answer.
+    lines =
+      if extras.hint and is_binary(ticket.description) and String.trim(ticket.description) != "",
+        do: lines ++ [ticket.description],
+        else: lines
+
+    assigns = %{ticket: ticket, lines: lines, subject: subject, branding: brand, extras: extras}
 
     %{
       to: to,
       from: from_address(brand),
       subject: subject,
-      headers: threading_headers_for_notice(ticket) |> Map.new(),
+      headers: threading_headers_for_notice(ticket, extras.agent_id) |> Map.new(),
+      html_body: render_html(:notice, assigns),
+      text_body: render_text(:notice, assigns)
+    }
+  end
+
+  @doc """
+  The notice a staff member gets when their emailed reply did not post
+  (`Escalated.Services.Email.AgentReplyRejection`). Marked
+  `Auto-Submitted: auto-generated`, with no Reply-To and no threading, so
+  replying to it cannot post on a ticket.
+  """
+  def agent_reply_rejected_email(to, reference, reason_text) do
+    brand = branding()
+    subject = "Your reply to #{reference} did not post"
+
+    lines = [
+      "Your emailed reply to ticket #{reference} did not post: #{reason_text}",
+      "Open the ticket to reply there instead."
+    ]
+
+    assigns = %{
+      lines: lines,
+      subject: subject,
+      branding: brand,
+      extras: %{marker: false, hint: false}
+    }
+
+    %{
+      to: to,
+      from: from_address(brand),
+      subject: subject,
+      headers: %{"Auto-Submitted" => "auto-generated"},
       html_body: render_html(:notice, assigns),
       text_body: render_text(:notice, assigns)
     }
@@ -214,7 +309,7 @@ defmodule Escalated.Emails.TicketEmail do
     <head><meta charset="utf-8"></head>
     <body style="font-family: -apple-system, sans-serif; margin: 0; padding: 0;">
       <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-        #{logo_html(assigns.branding)}
+        #{logo_html(assigns.branding)}#{preamble_html(assigns)}
         <h2 style="color: #{accent_color};">[#{reference}] #{subject}</h2>
         <div style="padding: 16px; background: #f9fafb; border-radius: 8px; margin: 16px 0;">
           #{description}
@@ -239,7 +334,7 @@ defmodule Escalated.Emails.TicketEmail do
     <head><meta charset="utf-8"></head>
     <body style="font-family: -apple-system, sans-serif; margin: 0; padding: 0;">
       <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-        #{logo_html(assigns.branding)}
+        #{logo_html(assigns.branding)}#{preamble_html(assigns)}
         <h2 style="color: #{accent_color};">Re: [#{reference}] #{subject}</h2>
         <div style="padding: 16px; background: #f9fafb; border-radius: 8px; margin: 16px 0;">
           #{body}
@@ -263,7 +358,7 @@ defmodule Escalated.Emails.TicketEmail do
     <head><meta charset="utf-8"></head>
     <body style="font-family: -apple-system, sans-serif; margin: 0; padding: 0;">
       <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-        #{logo_html(assigns.branding)}
+        #{logo_html(assigns.branding)}#{preamble_html(assigns)}
         <h2 style="color: #{accent_color};">#{subject}</h2>
         <div style="padding: 16px; background: #f9fafb; border-radius: 8px; margin: 16px 0;">
           #{paragraphs}
@@ -276,36 +371,69 @@ defmodule Escalated.Emails.TicketEmail do
   end
 
   defp render_text(:notice, assigns) do
-    """
-    #{assigns.subject}
+    preamble_text(assigns) <>
+      """
+      #{assigns.subject}
 
-    #{Enum.join(assigns.lines, "\n\n")}
+      #{Enum.join(assigns.lines, "\n\n")}
 
-    --
-    #{assigns.branding.footer_text}
-    """
+      --
+      #{assigns.branding.footer_text}
+      """
   end
 
   defp render_text(:new_ticket, assigns) do
-    """
-    [#{assigns.ticket.reference}] #{assigns.ticket.subject}
+    preamble_text(assigns) <>
+      """
+      [#{assigns.ticket.reference}] #{assigns.ticket.subject}
 
-    #{assigns.ticket.description}
+      #{assigns.ticket.description}
 
-    --
-    #{assigns.branding.footer_text}
-    """
+      --
+      #{assigns.branding.footer_text}
+      """
   end
 
   defp render_text(:reply, assigns) do
-    """
-    Re: [#{assigns.ticket.reference}] #{assigns.ticket.subject}
+    preamble_text(assigns) <>
+      """
+      Re: [#{assigns.ticket.reference}] #{assigns.ticket.subject}
 
-    #{assigns.reply.body}
+      #{assigns.reply.body}
 
-    --
-    #{assigns.branding.footer_text}
-    """
+      --
+      #{assigns.branding.footer_text}
+      """
+  end
+
+  # The marker line and the staff hint, above everything else. Empty while
+  # the reply-by-email options are off.
+  defp preamble_text(assigns) do
+    extras = Map.get(assigns, :extras, %{})
+
+    [
+      if(Map.get(extras, :marker), do: QuotedReply.marker_line() <> "\n\n", else: ""),
+      if(Map.get(extras, :hint), do: @agent_hint <> "\n\n", else: "")
+    ]
+    |> IO.iodata_to_binary()
+  end
+
+  defp preamble_html(assigns) do
+    extras = Map.get(assigns, :extras, %{})
+
+    [
+      if(Map.get(extras, :marker),
+        do:
+          ~s(\n        <p style="color: #9ca3af; font-size: 12px;">#{QuotedReply.marker_line()}</p>),
+        else: ""
+      ),
+      if(Map.get(extras, :hint),
+        do:
+          ~s(\n        <p style="color: #6b7280; font-size: 13px;">#{html_escape(@agent_hint)}</p>),
+        else: ""
+      )
+    ]
+    |> IO.iodata_to_binary()
   end
 
   defp logo_html(%{logo_url: nil}), do: ""

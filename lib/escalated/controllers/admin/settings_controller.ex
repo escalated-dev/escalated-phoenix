@@ -16,7 +16,7 @@ defmodule Escalated.Controllers.Admin.SettingsController do
 
   alias Escalated.Controllers.FormResponse
   alias Escalated.Rendering.UIRenderer
-  alias Escalated.Services.{GeneralSettings, SettingsService}
+  alias Escalated.Services.{GeneralSettings, InboundEmailSettings, SettingsService}
 
   @public_tickets_group "public_tickets"
   @key_mode "guest_policy_mode"
@@ -29,16 +29,33 @@ defmodule Escalated.Controllers.Admin.SettingsController do
     # shown, not supported for saving: the page lists embedding sites only
     # while the widget is on.
     widget_enabled = Map.get(Escalated.config(:widget_settings, %{}), :enabled, true)
+    {supported, agent_replies_notice} = supported_settings()
 
     UIRenderer.render_page(conn, "Escalated/Admin/Settings", %{
       settings:
         Map.put(GeneralSettings.all(), "widget_enabled", widget_enabled not in [false, nil]),
-      supported_settings: GeneralSettings.supported_keys(),
+      supported_settings: supported,
+      # Shown in the "Replies by Email" section when agent replies cannot be
+      # turned on yet.
+      agent_replies_notice: agent_replies_notice,
       update_url: settings_path(),
       # Whether the recurring jobs run (the SLA check's heartbeat); the page
       # warns while `healthy` is false.
       scheduler: Escalated.Scheduler.status()
     })
+  end
+
+  # Agent reply addresses are signed with the inbound secret; with none set
+  # they cannot be issued, so the switch would do nothing. The page then hides
+  # those options and says why.
+  defp supported_settings do
+    if (Escalated.config(:email_inbound_secret, "") || "") == "" do
+      {GeneralSettings.supported_keys() -- InboundEmailSettings.agent_reply_keys(),
+       "Agent replies by email need a signing secret. Set config :escalated, " <>
+         "email_inbound_secret: \"...\" in the application config to turn them on here."}
+    else
+      {GeneralSettings.supported_keys(), nil}
+    end
   end
 
   def update(conn, params) do
