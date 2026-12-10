@@ -28,7 +28,8 @@ defmodule Escalated.Router do
           escalated_routes: 1,
           escalated_routes: 2,
           escalated_widget_routes: 1,
-          escalated_sso_routes: 1
+          escalated_sso_routes: 1,
+          escalated_mcp_routes: 1
         ]
     end
   end
@@ -69,6 +70,52 @@ defmodule Escalated.Router do
       scope unquote(prefix), as: :escalated do
         pipe_through [Escalated.Plugs.ResolveTenant, Escalated.Plugs.TicketVisibility]
         unquote(sso_scope())
+      end
+    end
+  end
+
+  @doc """
+  Mounts only the MCP endpoint (`{prefix}/api/v1/mcp`, docs/mcp.md).
+
+  MCP clients (Claude Code, Claude Desktop, Cursor, VS Code, ...) send a bearer
+  token and JSON, with no session, CSRF token or `Accept: text/html`, so the
+  endpoint belongs in an API pipeline of its own: no sign-in requirement, no
+  `:protect_from_forgery`, and ideally no `Plug.Parsers` (the endpoint reads
+  the body itself, so a body that is not JSON gets a JSON-RPC parse error).
+  Pass `mcp: false` to `escalated_routes/2` when you mount it this way.
+
+  Every request answers 404 until an admin turns the MCP server on.
+  """
+  defmacro escalated_mcp_routes(prefix) do
+    quote do
+      scope unquote(prefix), as: :escalated do
+        pipe_through [Escalated.Plugs.ResolveTenant, Escalated.Plugs.TicketVisibility]
+        unquote(mcp_scope())
+      end
+    end
+  end
+
+  # The scope `build` returns, or nil when `opts` turns `key` off (`key: false`).
+  defp unless_off(opts, key, build),
+    do: if(Keyword.get(opts, key, true) == false, do: nil, else: build.())
+
+  # The MCP server (docs/mcp.md): 404 until an admin turns it on, then an
+  # Escalated API token with the agent ability. It does not need the staff
+  # API (`api_enabled`). Each tool checks its own permissions.
+  defp mcp_scope do
+    quote do
+      scope "/api/v1", Escalated.Controllers.Api, as: :api do
+        pipe_through [
+          Escalated.Plugs.McpGuard,
+          Escalated.Plugs.McpAuthenticate,
+          Escalated.Plugs.EnsureAgent,
+          Escalated.Plugs.McpRateLimit,
+          Escalated.Plugs.EnforceRoutePermissions
+        ]
+
+        post "/mcp", McpController, :handle
+        get "/mcp", McpController, :handle
+        delete "/mcp", McpController, :handle
       end
     end
   end
@@ -189,6 +236,8 @@ defmodule Escalated.Router do
       them with `escalated_widget_routes/1` (default: `true`)
     * `:sso` - `false` leaves out the single sign-on routes, for hosts that
       mount them with `escalated_sso_routes/1` (default: `true`)
+    * `:mcp` - `false` leaves out the MCP endpoint, for hosts that mount it
+      with `escalated_mcp_routes/1` (default: `true`)
     * `:guest` - `false` leaves out the guest portal and guest API routes
       (default: `true`)
 
@@ -218,8 +267,9 @@ defmodule Escalated.Router do
   defmacro escalated_routes(prefix, opts \\ []) do
     # `widget: false` leaves the widget routes to `escalated_widget_routes/1`,
     # mounted by the host in a pipeline of their own.
-    widget = if Keyword.get(opts, :widget, true) == false, do: nil, else: widget_scope(prefix)
-    sso = if Keyword.get(opts, :sso, true) == false, do: nil, else: sso_scope()
+    widget = unless_off(opts, :widget, fn -> widget_scope(prefix) end)
+    sso = unless_off(opts, :sso, &sso_scope/0)
+    mcp = unless_off(opts, :mcp, &mcp_scope/0)
     guest? = Keyword.get(opts, :guest, true) != false
 
     quote do
@@ -331,6 +381,8 @@ defmodule Escalated.Router do
 
         unquote(sso)
 
+        unquote(mcp)
+
         # Agent routes
         scope "/agent", Escalated.Controllers.Agent, as: :agent do
           # Roles & permissions, when switched on, adds each route's
@@ -406,6 +458,12 @@ defmodule Escalated.Router do
           # ChatSession id the ticket page carries as `chat_session_id` (the
           # route above is keyed by the chat ticket's id and stays as it is).
           post "/chat/:session/transfer", ChatController, :transfer_by_session
+
+          # Connect an AI assistant (docs/mcp.md): the agent's own MCP tokens.
+          # Every action answers 404 until an admin turns MCP on.
+          get "/ai-assistants", McpConnectionController, :index
+          post "/ai-assistants/tokens", McpConnectionController, :create
+          delete "/ai-assistants/tokens/:id", McpConnectionController, :delete
         end
 
         # Admin routes, at {prefix}/admin. While the admin is embedded in the
@@ -866,6 +924,10 @@ defmodule Escalated.Router do
       # Support email addresses and the default reply address.
       get "/settings/email", EmailSettingsController, :index
       post "/settings/email", EmailSettingsController, :update
+
+      # MCP server (connect an AI assistant), docs/mcp.md.
+      get "/settings/mcp", McpSettingsController, :index
+      post "/settings/mcp", McpSettingsController, :update
 
       # The SSO provider and its fields: only while single sign-on is
       # switched on (404 otherwise; Escalated.AccessFeatures).

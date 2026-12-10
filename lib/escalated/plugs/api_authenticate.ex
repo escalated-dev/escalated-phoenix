@@ -42,6 +42,11 @@ defmodule Escalated.Plugs.ApiAuthenticate do
   # The ability the ticket API needs, as Laravel's `AuthenticateApiToken:agent`.
   @ability "agent"
 
+  # Tokens made on the "Connect an AI assistant" page (kind "mcp") work only
+  # on the MCP endpoint, so an assistant holding one cannot go around the
+  # admin's MCP settings through this API (docs/mcp.md).
+  @mcp_only "This token only works with the MCP endpoint."
+
   @impl true
   def init(opts), do: opts
 
@@ -50,6 +55,7 @@ defmodule Escalated.Plugs.ApiAuthenticate do
     case bearer_token(conn) do
       {:ok, plain} ->
         case escalated_token(plain) do
+          %ApiToken{kind: "mcp"} -> refuse(conn, 403, @mcp_only)
           %ApiToken{} = token -> authenticate_token(conn, token)
           nil -> conn |> identify(HostAuth.validate(plain))
         end
@@ -68,7 +74,11 @@ defmodule Escalated.Plugs.ApiAuthenticate do
     if tokens_enabled?(), do: ApiTokenService.find_by_plain_text(plain)
   end
 
-  defp authenticate_token(conn, token) do
+  @doc false
+  # Shared with Escalated.Plugs.McpAuthenticate: an Escalated token's expiry,
+  # ability and owner checks, then the owner's tenant membership and ticket
+  # visibility.
+  def authenticate_token(conn, token) do
     cond do
       ApiToken.expired?(token) ->
         refuse(conn, 401, "Token has expired.")

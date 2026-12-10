@@ -97,6 +97,10 @@ defmodule Escalated.Routes do
     {"escalated.agent.notifications.index", "agent/notifications", @get},
     {"escalated.agent.notifications.read", "agent/notifications/{id}/read", @post},
     {"escalated.agent.notifications.read-all", "agent/notifications/read-all", @post},
+    # Connect an AI assistant (docs/mcp.md).
+    {"escalated.agent.mcp.index", "agent/ai-assistants", @get},
+    {"escalated.agent.mcp.tokens.store", "agent/ai-assistants/tokens", @post},
+    {"escalated.agent.mcp.tokens.destroy", "agent/ai-assistants/tokens/{token}", @delete},
     # Live chat on the ticket page, keyed by the ChatSession id the page
     # carries as `chat_session_id` (Laravel serves them under /admin/chat).
     {"escalated.admin.chat.end", "agent/chat/{session}/end", @post},
@@ -160,6 +164,8 @@ defmodule Escalated.Routes do
     {"escalated.admin.settings.data-retention.update", "admin/settings/data-retention", @post},
     {"escalated.admin.settings.email", "admin/settings/email", @get},
     {"escalated.admin.settings.email.update", "admin/settings/email", @post},
+    {"escalated.admin.settings.mcp", "admin/settings/mcp", @get},
+    {"escalated.admin.settings.mcp.update", "admin/settings/mcp", @post},
     {"escalated.admin.two-factor.index", "admin/settings/two-factor", @get},
     {"escalated.admin.two-factor.setup", "admin/settings/two-factor/setup", @post},
     {"escalated.admin.two-factor.confirm", "admin/settings/two-factor/confirm", @post},
