@@ -56,6 +56,22 @@ defmodule Escalated.Tenancy.Tables do
       unique_keys: [[:user_id, :skill_id]]
     },
     %{
+      name: "ai_connections",
+      schema: Escalated.Schemas.AiConnection,
+      local_refs: %{},
+      host_refs: [],
+      unique_keys: []
+    },
+    # The usage log keeps its rows after the ticket, connection or user they
+    # name is gone, so its ids are not checked as references.
+    %{
+      name: "ai_requests",
+      schema: Escalated.Schemas.AiRequest,
+      local_refs: %{},
+      host_refs: [],
+      unique_keys: []
+    },
+    %{
       name: "api_tokens",
       schema: Escalated.Schemas.ApiToken,
       local_refs: %{},
