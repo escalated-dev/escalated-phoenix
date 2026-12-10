@@ -12,7 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **If you set `config :escalated, sso: [http_adapter: ...]`:** assent 0.4 removed `Assent.HTTPAdapter.Finch`; name `Assent.HTTPAdapter.Req`, `Assent.HTTPAdapter.Httpc` or your own adapter instead. A custom `Assent.HTTPAdapter` keeps the same `request/5` callback. Hosts that call assent directly should read assent's 0.4.0 changelog (renamed exceptions, `:auth_method` deprecated, `JSON` as the default JSON library).
 - `:inets` and `:ssl` need no `:extra_applications` entry for SSO; assent starts them.
 
+### Added
+- **Agent reply by email**, off by default: with `config :escalated, agent_replies: [enabled: true]` (or the new switch on Admin > Settings) and an `email_inbound_secret`, each staff copy of a ticket notification carries a Reply-To signed for that person (`reply+{ticket}.a{user}.{mac}@{email_domain}`), and a reply to it posts on the ticket as them, or as an internal note when it starts with `#note`. The reply is checked against the user's stored email, ticket access, an optional domain list and sender authentication (fails closed: SES verdicts, or an `Authentication-Results` header from a trusted authserv-id), quoted history is cut, and a rejected reply gets a rate-limited notice at the stored address. See `docs/agent-email-replies.md`.
+- Settings for `reopen_on_requester_reply` (default `always`, as before), `reopen_on_agent_reply` (default `never`) and `strip_quoted_requester_replies` (default `false`), in config and on the Settings page, which also gets `supported_settings` for these keys and an `agent_replies_notice` prop when no inbound secret is set.
+- The inbound webhook response has a `reason` for the new `rejected` and `ignored` statuses. Postmark, Mailgun and SES messages carry sender `authentication` results; Mailgun's `message-headers` fill headers the form fields leave out.
+
 ### Changed
+- **Dependencies (lock):** phoenix_live_view 1.2.16 and phoenix 1.8.18 (with plug 1.20.5), for the advisories `mix hex.audit` reports on 1.2.15 and 1.8.17 (EEF-CVE-2026-121807).
 - **Dependencies:** `assent` `~> 0.4.0` (was `~> 0.3.1`), locked at 0.4.0. The OAuth 2 token request now passes `:client_authentication_method` instead of the deprecated `:auth_method` (same `client_secret_post` with a secret, no client authentication without one).
 - CI, the release workflow and the demo Docker image build on Elixir 1.18 / OTP 26.
 
