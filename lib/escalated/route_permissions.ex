@@ -93,6 +93,11 @@ defmodule Escalated.RoutePermissions do
       Admin.AgentSearchController => %{search: view},
       Agent.SavedViewController => %{*: view},
       Agent.CannedResponseController => %{index: view},
+      # Connect an AI assistant: the agent's own MCP tokens, no permission
+      # beyond the agent gate (docs/mcp.md).
+      Agent.McpConnectionController => %{*: []},
+      # The MCP endpoint: each tool checks the permission it needs.
+      Api.McpController => %{*: []},
       Agent.MacroController => %{index: ["macro.view"], apply: ["macro.view", "ticket.edit"]},
       Api.TicketController => %{
         index: view,
@@ -203,6 +208,7 @@ defmodule Escalated.RoutePermissions do
       Admin.EmailSettingsController => settings_screen(),
       Admin.DatabaseConnectionController => settings_screen(),
       Admin.SsoSettingsController => settings_screen(),
+      Admin.McpSettingsController => settings_screen(),
       Admin.ImportController => %{*: ["settings.manage"]},
 
       # The signed-in user's own two-factor enrolment: every staff user, no

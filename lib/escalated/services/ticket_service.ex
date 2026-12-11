@@ -279,6 +279,11 @@ defmodule Escalated.Services.TicketService do
       Escalated itself (a workflow's canned reply), so it is emailed to the
       requester. Otherwise a reply with no author is the requester's own (a
       guest writing through the widget, the guest page or email).
+    * `:source` - where the reply came from, e.g. `"mcp"` for one an AI
+      assistant made through the MCP server (docs/mcp.md). Recorded as
+      `source` in the `reply_added` / `note_added` activity details and in
+      the `reply.created` / `note.created` event context. Replies have no
+      metadata column, so the activity is where it is kept.
   """
   def reply(ticket, attrs, opts \\ []) do
     Escalated.TicketVisibility.assert_record!(ticket)
@@ -290,7 +295,7 @@ defmodule Escalated.Services.TicketService do
 
     repo.transaction(fn ->
       with {:ok, reply} <- repo.insert(Reply.changeset(%Reply{}, reply_attrs)),
-           {:ok, _} <- record_reply(repo, ticket, reply) do
+           {:ok, _} <- record_reply(repo, ticket, reply, Keyword.get(opts, :source)) do
         reply
       else
         {:error, error} -> repo.rollback(error)
@@ -310,12 +315,14 @@ defmodule Escalated.Services.TicketService do
         # WorkflowRunner.without_workflows/1), so neither event can recurse.
         event = if reply.is_internal, do: "note.created", else: "reply.created"
 
-        Events.emit(event, %{
+        context = %{
           ticket: ticket,
           reply: reply,
           notify: Keyword.get(opts, :notify, true),
           author: Keyword.get(opts, :author)
-        })
+        }
+
+        Events.emit(event, put_source(context, Keyword.get(opts, :source)))
 
         {:ok, reply}
 
@@ -324,10 +331,14 @@ defmodule Escalated.Services.TicketService do
     end
   end
 
-  defp record_reply(repo, ticket, reply) do
-    action = if reply.is_internal, do: "note_added", else: "reply_added"
+  defp put_source(map, nil), do: map
+  defp put_source(map, source), do: Map.put(map, :source, source)
 
-    with {:ok, _} <- log_activity(ticket, action, reply.author_id, %{reply_id: reply.id}) do
+  defp record_reply(repo, ticket, reply, source) do
+    action = if reply.is_internal, do: "note_added", else: "reply_added"
+    details = put_source(%{reply_id: reply.id}, source)
+
+    with {:ok, _} <- log_activity(ticket, action, reply.author_id, details) do
       # Track first response
       if !reply.is_internal && is_nil(ticket.first_response_at) &&
            reply.author_id != ticket.requester_id do

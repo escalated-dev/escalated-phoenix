@@ -164,7 +164,7 @@ SLA checks, escalation rules, automations, delayed actions and snooze wake-ups o
 - [Ticket subjects, actions, usage and translations](docs/customization.md) · [Notification and inbound email](docs/email.md)
 - [Access control](docs/access-control.md) · [API tokens](docs/api-tokens.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
 - [Merchant and guest access](docs/merchant-and-guest-access.md) · [Embedding the widget](docs/embedding-the-widget.md)
-- [Agent panel](docs/agent-panel.md) · [Embedding the admin](docs/embedding-admin.md) · [Newsletters](docs/newsletters.md)
+- [Agent panel](docs/agent-panel.md) · [Embedding the admin](docs/embedding-admin.md) · [Newsletters](docs/newsletters.md) · [Connect an AI assistant (MCP)](docs/mcp.md)
 - [AI assist for agents](docs/ai-assist.md) (off by default)
 
 Escalated is also available for [Laravel](https://github.com/escalated-dev/escalated-laravel), [Rails](https://github.com/escalated-dev/escalated-rails), [Django](https://github.com/escalated-dev/escalated-django), [NestJS](https://github.com/escalated-dev/escalated-nestjs), [AdonisJS](https://github.com/escalated-dev/escalated-adonis), [Symfony](https://github.com/escalated-dev/escalated-symfony), [Go](https://github.com/escalated-dev/escalated-go), [.NET](https://github.com/escalated-dev/escalated-dotnet), [Spring](https://github.com/escalated-dev/escalated-spring), [WordPress](https://github.com/escalated-dev/escalated-wordpress) and [Filament](https://github.com/escalated-dev/escalated-filament). The UI lives in [escalated](https://github.com/escalated-dev/escalated).

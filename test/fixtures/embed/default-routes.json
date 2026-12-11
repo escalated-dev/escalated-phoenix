@@ -916,6 +916,21 @@
         "GET",
         "HEAD"
       ],
+      "name": "escalated.admin.settings.mcp",
+      "uri": "support/admin/settings/mcp"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.admin.settings.mcp.update",
+      "uri": "support/admin/settings/mcp"
+    },
+    {
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
       "name": "escalated.admin.settings.public-tickets",
       "uri": "support/admin/settings/public-tickets"
     },
@@ -1528,6 +1543,28 @@
       ],
       "name": "escalated.agent.kb.search",
       "uri": "support/agent/kb/search"
+    },
+    {
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "name": "escalated.agent.mcp.index",
+      "uri": "support/agent/ai-assistants"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "name": "escalated.agent.mcp.tokens.destroy",
+      "uri": "support/agent/ai-assistants/tokens/{token}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.agent.mcp.tokens.store",
+      "uri": "support/agent/ai-assistants/tokens"
     },
     {
       "methods": [
@@ -4323,6 +4360,38 @@
       "verb": "POST"
     },
     {
+      "action": ":index",
+      "controller": "Escalated.Controllers.Admin.McpSettingsController",
+      "helper": "escalated_admin_mcp_settings",
+      "path": "/support/admin/settings/mcp",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":update",
+      "controller": "Escalated.Controllers.Admin.McpSettingsController",
+      "helper": "escalated_admin_mcp_settings",
+      "path": "/support/admin/settings/mcp",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
       "action": ":public_tickets",
       "controller": "Escalated.Controllers.Admin.SettingsController",
       "helper": "escalated_admin_settings",
@@ -5847,6 +5916,54 @@
     },
     {
       "action": ":index",
+      "controller": "Escalated.Controllers.Agent.McpConnectionController",
+      "helper": "escalated_agent_mcp_connection",
+      "path": "/support/agent/ai-assistants",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":create",
+      "controller": "Escalated.Controllers.Agent.McpConnectionController",
+      "helper": "escalated_agent_mcp_connection",
+      "path": "/support/agent/ai-assistants/tokens",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":delete",
+      "controller": "Escalated.Controllers.Agent.McpConnectionController",
+      "helper": "escalated_agent_mcp_connection",
+      "path": "/support/agent/ai-assistants/tokens/:id",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "DELETE"
+    },
+    {
+      "action": ":index",
       "controller": "Escalated.Controllers.Agent.CannedResponseController",
       "helper": "escalated_agent_canned_response",
       "path": "/support/agent/canned-responses",
@@ -6805,6 +6922,60 @@
         "Escalated.Plugs.EnsureKbEnabled"
       ],
       "verb": "GET"
+    },
+    {
+      "action": ":handle",
+      "controller": "Escalated.Controllers.Api.McpController",
+      "helper": "escalated_api_mcp",
+      "path": "/support/api/v1/mcp",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.McpGuard",
+        "Escalated.Plugs.McpAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.McpRateLimit",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "DELETE"
+    },
+    {
+      "action": ":handle",
+      "controller": "Escalated.Controllers.Api.McpController",
+      "helper": "escalated_api_mcp",
+      "path": "/support/api/v1/mcp",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.McpGuard",
+        "Escalated.Plugs.McpAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.McpRateLimit",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":handle",
+      "controller": "Escalated.Controllers.Api.McpController",
+      "helper": "escalated_api_mcp",
+      "path": "/support/api/v1/mcp",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.McpGuard",
+        "Escalated.Plugs.McpAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.McpRateLimit",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
     },
     {
       "action": ":lookup",
