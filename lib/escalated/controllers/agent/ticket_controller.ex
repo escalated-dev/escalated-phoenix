@@ -60,7 +60,9 @@ defmodule Escalated.Controllers.Agent.TicketController do
           |> Map.put(:agents, UserDirectory.assignable_agents(ticket))
           |> Map.merge(%{
             queue: AgentInbox.queue_prop(queue),
-            inbox: AgentInbox.inbox(agent, queue)
+            inbox: AgentInbox.inbox(agent, queue),
+            # AI assist (docs/ai-assist.md): nil while it is off.
+            ai: Escalated.Ai.Settings.page_prop()
           })
 
         UIRenderer.render_page(conn, "Escalated/Agent/TicketShow", props)
