@@ -82,6 +82,8 @@ defmodule Escalated.RoutePermissions do
       Agent.PanelController => %{kb_search: ["kb.view"], *: []},
       Agent.TicketController => agent_ticket,
       Admin.TicketController => agent_ticket,
+      # AI assist: any agent who can see the ticket (docs/ai-assist.md).
+      Agent.AiAssistController => %{*: view},
       # Bulk: per action, see required/2.
       Escalated.Controllers.BulkActionController => %{bulk: view},
       Admin.TicketMergeController => %{search: view, merge: ["ticket.merge"]},
@@ -187,6 +189,13 @@ defmodule Escalated.RoutePermissions do
       Admin.SettingsController => %{
         index: ["settings.view"],
         public_tickets: ["settings.view"],
+        *: ["settings.manage"]
+      },
+      # AI assist: the page and the usage log read; everything else, the
+      # outbound test and model list included, manages.
+      Admin.AiAssistSettingsController => %{
+        index: ["settings.view"],
+        usage: ["settings.view"],
         *: ["settings.manage"]
       },
       Admin.CsatSettingsController => settings_screen(),

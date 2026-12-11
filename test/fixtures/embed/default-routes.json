@@ -791,6 +791,64 @@
         "GET",
         "HEAD"
       ],
+      "name": "escalated.admin.settings.ai",
+      "uri": "support/admin/settings/ai"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "name": "escalated.admin.settings.ai.connections.destroy",
+      "uri": "support/admin/settings/ai/connections/{connection}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.admin.settings.ai.connections.store",
+      "uri": "support/admin/settings/ai/connections"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "name": "escalated.admin.settings.ai.connections.update",
+      "uri": "support/admin/settings/ai/connections/{connection}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.admin.settings.ai.models",
+      "uri": "support/admin/settings/ai/models"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.admin.settings.ai.test",
+      "uri": "support/admin/settings/ai/test"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.admin.settings.ai.update",
+      "uri": "support/admin/settings/ai"
+    },
+    {
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "name": "escalated.admin.settings.ai.usage",
+      "uri": "support/admin/settings/ai/usage"
+    },
+    {
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
       "name": "escalated.admin.settings.csat",
       "uri": "support/admin/settings/csat"
     },
@@ -1450,6 +1508,13 @@
     },
     {
       "methods": [
+        "POST"
+      ],
+      "name": "escalated.agent.ai.rewrite",
+      "uri": "support/agent/ai/rewrite"
+    },
+    {
+      "methods": [
         "GET",
         "HEAD"
       ],
@@ -1493,6 +1558,20 @@
       ],
       "name": "escalated.agent.status",
       "uri": "support/agent/status"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.agent.tickets.ai.suggest-reply",
+      "uri": "support/agent/tickets/{ticket}/ai/suggest-reply"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "escalated.agent.tickets.ai.summarize",
+      "uri": "support/agent/tickets/{ticket}/ai/summarize"
     },
     {
       "methods": [
@@ -3973,6 +4052,134 @@
     },
     {
       "action": ":index",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":update",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":store_connection",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai/connections",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":destroy_connection",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai/connections/:id",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "DELETE"
+    },
+    {
+      "action": ":update_connection",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai/connections/:id",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "PUT"
+    },
+    {
+      "action": ":models",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai/models",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":test",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai/test",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":usage",
+      "controller": "Escalated.Controllers.Admin.AiAssistSettingsController",
+      "helper": "escalated_admin_ai_assist_settings",
+      "path": "/support/admin/settings/ai/usage",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAdmin",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":index",
       "controller": "Escalated.Controllers.Admin.CsatSettingsController",
       "helper": "escalated_admin_csat_settings",
       "path": "/support/admin/settings/csat",
@@ -5623,6 +5830,22 @@
       "verb": "POST"
     },
     {
+      "action": ":rewrite",
+      "controller": "Escalated.Controllers.Agent.AiAssistController",
+      "helper": "escalated_agent_ai_assist",
+      "path": "/support/agent/ai/rewrite",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
       "action": ":index",
       "controller": "Escalated.Controllers.Agent.CannedResponseController",
       "helper": "escalated_agent_canned_response",
@@ -6043,6 +6266,38 @@
       "controller": "Escalated.Controllers.Agent.TicketController",
       "helper": "escalated_agent_ticket",
       "path": "/support/agent/tickets/:reference/actions/:action",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":suggest_reply",
+      "controller": "Escalated.Controllers.Agent.AiAssistController",
+      "helper": "escalated_agent_ai_assist",
+      "path": "/support/agent/tickets/:reference/ai/suggest-reply",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":summarize",
+      "controller": "Escalated.Controllers.Agent.AiAssistController",
+      "helper": "escalated_agent_ai_assist",
+      "path": "/support/agent/tickets/:reference/ai/summarize",
       "pipe_through": [
         ":browser",
         "Escalated.Plugs.InertiaErrorPage",

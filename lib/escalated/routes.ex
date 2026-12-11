@@ -91,6 +91,11 @@ defmodule Escalated.Routes do
     {"escalated.agent.tickets.split", "agent/tickets/{ticket}/split", @post},
     {"escalated.agent.tickets.read", "agent/tickets/{ticket}/read", @post},
     {"escalated.agent.tickets.unread", "agent/tickets/{ticket}/unread", @post},
+    # AI assist (docs/ai-assist.md).
+    {"escalated.agent.tickets.ai.suggest-reply", "agent/tickets/{ticket}/ai/suggest-reply",
+     @post},
+    {"escalated.agent.tickets.ai.summarize", "agent/tickets/{ticket}/ai/summarize", @post},
+    {"escalated.agent.ai.rewrite", "agent/ai/rewrite", @post},
     # The agent panel's data (ADR 2026-11-05-agent-panel-data).
     {"escalated.agent.status", "agent/status", ["PUT" | @post]},
     {"escalated.agent.kb.search", "agent/kb/search", @get},
@@ -146,6 +151,16 @@ defmodule Escalated.Routes do
     # Admin: settings.
     {"escalated.admin.settings", "admin/settings", @get},
     {"escalated.admin.settings.update", "admin/settings", @post},
+    {"escalated.admin.settings.ai", "admin/settings/ai", @get},
+    {"escalated.admin.settings.ai.update", "admin/settings/ai", @post},
+    {"escalated.admin.settings.ai.usage", "admin/settings/ai/usage", @get},
+    {"escalated.admin.settings.ai.test", "admin/settings/ai/test", @post},
+    {"escalated.admin.settings.ai.models", "admin/settings/ai/models", @post},
+    {"escalated.admin.settings.ai.connections.store", "admin/settings/ai/connections", @post},
+    {"escalated.admin.settings.ai.connections.update",
+     "admin/settings/ai/connections/{connection}", ["PUT"]},
+    {"escalated.admin.settings.ai.connections.destroy",
+     "admin/settings/ai/connections/{connection}", @delete},
     {"escalated.admin.settings.csat", "admin/settings/csat", @get},
     {"escalated.admin.settings.csat.update", "admin/settings/csat", @post},
     {"escalated.admin.settings.public-tickets", "admin/settings/public-tickets", @get},
