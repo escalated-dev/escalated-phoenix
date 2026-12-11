@@ -16,6 +16,11 @@ defmodule Escalated.Services.Email.Inbound.PostmarkParser do
   Postmark POSTs a JSON body with `FromFull` / `ToFull` / `Subject`
   / `TextBody` / `HtmlBody` / `Headers` / `Attachments` fields.
 
+  Sender authentication: the first `Authentication-Results` entry in
+  `Headers` (see `Escalated.Services.Email.SenderAuthentication`). Postmark's
+  documented payload has none of its own, so it only counts once its
+  authserv-id is listed as trusted.
+
   Add additional providers (Mailgun, SES) by implementing
   `Escalated.Services.Email.Inbound.Parser` — the controller picks
   the matching parser by `name/0`.
@@ -24,6 +29,7 @@ defmodule Escalated.Services.Email.Inbound.PostmarkParser do
   @behaviour Escalated.Services.Email.Inbound.Parser
 
   alias Escalated.Services.Email.Inbound.{InboundAttachment, Message}
+  alias Escalated.Services.Email.SenderAuthentication
 
   @impl true
   def name, do: "postmark"
@@ -54,6 +60,7 @@ defmodule Escalated.Services.Email.Inbound.PostmarkParser do
        in_reply_to: Map.get(headers, "In-Reply-To"),
        references: Map.get(headers, "References"),
        headers: headers,
+       authentication: SenderAuthentication.from_ordered_headers(ordered_headers(payload)),
        attachments: extract_attachments(payload)
      }}
   end
@@ -82,6 +89,14 @@ defmodule Escalated.Services.Email.Inbound.PostmarkParser do
   end
 
   defp extract_headers(_), do: %{}
+
+  defp ordered_headers(%{"Headers" => entries}) when is_list(entries) do
+    for %{"Name" => name, "Value" => value} <- entries,
+        is_binary(name) and is_binary(value),
+        do: {name, value}
+  end
+
+  defp ordered_headers(_), do: []
 
   defp extract_attachments(%{"Attachments" => entries}) when is_list(entries) do
     Enum.map(entries, &attachment_from_postmark/1)

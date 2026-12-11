@@ -24,12 +24,29 @@ defmodule Escalated.Services.Email.Inbound.Service do
       %{
         create: fn attrs -> {:ok, Ticket} | {:error, any()} end,
         add_reply: fn ticket, attrs -> {:ok, Reply} | {:error, any()} end,
-        # optional; called after an accepted reply on a resolved/closed ticket
+        # optional; called after an accepted reply on a resolved/closed
+        # ticket. Arity 2 also gets the id of the user who replied.
         reopen: fn ticket -> {:ok, Ticket} | {:error, any()} end
       }
 
   This keeps the inbound-email module framework-agnostic and testable
-  without spinning up the full `TicketService` / Ecto repo.
+  without spinning up the full `TicketService` / Ecto repo. Agent replies by
+  email add a few more entries to both maps; see
+  `Escalated.Services.Email.Inbound.AgentReply`.
+
+  ## Options
+
+      %{
+        inbound_secret: "...",
+        subject_pattern: ~r/.../,
+        # Escalated.Services.InboundEmailSettings.current/0 gives these three
+        agent_replies: %{enabled: false, ...},
+        reopen_on_reply: %{requester: "always", agent: "never"},
+        strip_quoted_requester_replies: false
+      }
+
+  Left out, they keep today's behaviour: agent replies off, a requester's
+  reply reopens a resolved or closed ticket, and nothing is cut from it.
 
   ## Who a matched email may post as
 
@@ -39,8 +56,18 @@ defmodule Escalated.Services.Email.Inbound.Service do
   requester user id, or `nil` for a guest / contact). Staff identity is
   never taken from `From`. Anyone else gets a new ticket of their own:
   their mail is not dropped and does not reopen the matched ticket.
-  Only an accepted reply reopens a resolved or closed ticket. See
+  Only an accepted reply reopens a resolved or closed ticket, as
+  `reopen_on_reply.requester` says (`always` by default). See
   developer-context `domain-model/email-threading.md`.
+
+  ## Agent replies by email
+
+  While `agent_replies.enabled` is on and an inbound secret is set, a message
+  sent to a staff member's own Reply-To
+  (`reply+{ticket}.a{user}.{mac}@domain`, in the recipient, To, Delivered-To
+  or X-Original-To) is handled by `Escalated.Services.Email.Inbound.AgentReply`:
+  it posts on the ticket as that staff member, or is rejected. It never opens
+  a ticket.
 
   ## Outcomes
 
@@ -50,12 +77,16 @@ defmodule Escalated.Services.Email.Inbound.Service do
       + real content; a new ticket was created via `writer.create`.
     * `:skipped` — no match but message is noise (SNS confirmation,
       fully-empty body+subject).
+    * `:rejected` — an agent reply that failed a check; `:reason` says
+      which (see `Escalated.Services.Email.Inbound.AgentReply`).
+    * `:ignored` — an automatic reply (out of office) to an agent address.
   """
 
-  alias Escalated.Services.Email.Inbound.Router
+  alias Escalated.Services.Email.Inbound.{AgentReply, Router}
+  alias Escalated.Services.Email.QuotedReply
   require Logger
 
-  @type outcome :: :replied_to_existing | :created_new | :skipped
+  @type outcome :: :replied_to_existing | :created_new | :skipped | :rejected | :ignored
 
   @reopenable_statuses ~w(resolved closed)
 
@@ -96,11 +127,18 @@ defmodule Escalated.Services.Email.Inbound.Service do
   @spec process(map(), lookup(), writer(), options()) ::
           {:ok, process_result()} | {:error, any()}
   def process(message, lookup, writer, options \\ %{}) when is_map(message) do
+    case AgentReply.address(message, options) do
+      nil -> process_requester_path(message, lookup, writer, options)
+      address -> AgentReply.process(message, address, lookup, writer, options)
+    end
+  end
+
+  defp process_requester_path(message, lookup, writer, options) do
     ticket = Router.resolve_ticket(message, lookup, options)
 
     case ticket && reply_author(ticket, message, lookup) do
       {:ok, author_id} ->
-        reply_to_existing(message, ticket, author_id, writer)
+        reply_to_existing(message, ticket, author_id, writer, options)
 
       _ ->
         if ticket do
@@ -177,8 +215,11 @@ defmodule Escalated.Services.Email.Inbound.Service do
     end
   end
 
-  defp reply_to_existing(message, ticket, author_id, writer) do
-    body = message_body(message)
+  defp reply_to_existing(message, ticket, author_id, writer, options) do
+    body =
+      if Map.get(options, :strip_quoted_requester_replies, false) == true,
+        do: stripped_body(message),
+        else: message_body(message)
 
     reply_attrs = %{
       body: body,
@@ -188,7 +229,7 @@ defmodule Escalated.Services.Email.Inbound.Service do
     }
 
     with {:ok, reply} <- writer.add_reply.(ticket, reply_attrs),
-         :ok <- maybe_reopen(ticket, writer) do
+         :ok <- maybe_reopen(ticket, writer, reopen_mode(options, :requester), author_id) do
       {:ok,
        %{
          outcome: :replied_to_existing,
@@ -199,17 +240,54 @@ defmodule Escalated.Services.Email.Inbound.Service do
     end
   end
 
-  # Only an accepted requester reply reopens a resolved or closed ticket.
-  defp maybe_reopen(ticket, writer) do
+  @doc """
+  Reopen a resolved or closed ticket after an accepted emailed reply, as the
+  reopen mode says: `"always"` (resolved or closed), `"resolved_only"`, or
+  `"never"`. Uses `writer.reopen` (arity 1, or arity 2 to get `actor_id`).
+  """
+  @spec maybe_reopen(any(), map(), String.t(), any()) :: :ok | {:error, any()}
+  def maybe_reopen(ticket, writer, mode, actor_id) do
     reopen = Map.get(writer, :reopen)
 
-    if Map.get(ticket, :status) in @reopenable_statuses and is_function(reopen, 1) do
-      case reopen.(ticket) do
+    if reopen?(mode, Map.get(ticket, :status)) and
+         (is_function(reopen, 1) or is_function(reopen, 2)) do
+      result = if is_function(reopen, 2), do: reopen.(ticket, actor_id), else: reopen.(ticket)
+
+      case result do
         {:ok, _} -> :ok
         {:error, reason} -> {:error, reason}
       end
     else
       :ok
+    end
+  end
+
+  defp reopen?("always", status), do: status in @reopenable_statuses
+  defp reopen?("resolved_only", status), do: status == "resolved"
+  defp reopen?(_mode, _status), do: false
+
+  @doc """
+  The reopen mode for `kind` (`:requester` or `:agent`) from the options:
+  `"always"` / `"never"` by default, as before this option existed.
+  """
+  @spec reopen_mode(map(), :requester | :agent) :: String.t()
+  def reopen_mode(options, kind) do
+    default = if kind == :requester, do: "always", else: "never"
+    mode = options |> Map.get(:reopen_on_reply, %{}) |> Map.get(kind, default) |> to_string()
+
+    if mode in ~w(always resolved_only never), do: mode, else: default
+  end
+
+  # A requester's reply with quoted history cut (kept whole when nothing is
+  # left above the cut).
+  defp stripped_body(message) do
+    body_text = Map.get(message, :body_text) || Map.get(message, "body_text")
+    body_html = Map.get(message, :body_html) || Map.get(message, "body_html")
+
+    cond do
+      is_binary(body_text) and body_text != "" -> QuotedReply.strip_text(body_text)
+      is_binary(body_html) -> QuotedReply.strip_html(body_html)
+      true -> ""
     end
   end
 
@@ -251,7 +329,8 @@ defmodule Escalated.Services.Email.Inbound.Service do
     end
   end
 
-  defp message_body(message) do
+  @doc false
+  def message_body(message) do
     body_text = Map.get(message, :body_text) || Map.get(message, "body_text")
     body_html = Map.get(message, :body_html) || Map.get(message, "body_html")
 
@@ -262,7 +341,8 @@ defmodule Escalated.Services.Email.Inbound.Service do
     end
   end
 
-  defp pending_downloads(message) do
+  @doc false
+  def pending_downloads(message) do
     attachments = Map.get(message, :attachments) || Map.get(message, "attachments") || []
 
     attachments

@@ -18,6 +18,13 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
       (from/to/subject) and a base64-encoded raw MIME `content` field
       (when the receipt rule action is `SNS` with `BASE64` encoding).
 
+  ## Sender authentication
+
+  The receipt's `spfVerdict`, `dkimVerdict` and `dmarcVerdict` (see
+  `Escalated.Services.Email.SenderAuthentication.from_ses_receipt/3`). SNS
+  signs the notification, so these are trusted; any Authentication-Results
+  header inside the message is ignored.
+
   ## Body extraction
 
   Best-effort: single-part `text/plain` + `text/html` plus
@@ -30,6 +37,7 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
   @behaviour Escalated.Services.Email.Inbound.Parser
 
   alias Escalated.Services.Email.Inbound.Message
+  alias Escalated.Services.Email.SenderAuthentication
 
   @impl true
   def name, do: "ses"
@@ -110,8 +118,30 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
        in_reply_to: in_reply_to,
        references: references,
        headers: headers,
+       authentication: ses_authentication(notification, mail),
        attachments: []
      }}
+  end
+
+  defp ses_authentication(notification, mail) do
+    dkim_signatures =
+      case Map.get(mail, "headers") do
+        list when is_list(list) ->
+          for %{"name" => name, "value" => value} <- list,
+              is_binary(name) and is_binary(value) and String.downcase(name) == "dkim-signature",
+              do: value
+
+        _ ->
+          []
+      end
+
+    source = Map.get(mail, "source")
+
+    SenderAuthentication.from_ses_receipt(
+      Map.get(notification, "receipt") || %{},
+      if(is_binary(source), do: source),
+      dkim_signatures
+    )
   end
 
   # SES's `commonHeaders.from` / `.to` are arrays of RFC 5322

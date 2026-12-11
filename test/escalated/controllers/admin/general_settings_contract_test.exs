@@ -6,17 +6,26 @@ defmodule Escalated.Controllers.Admin.GeneralSettingsContractTest do
 
   alias Escalated.Plugs.ShareInertiaData
   alias Escalated.Schemas.{Article, EscalatedSetting}
-  alias Escalated.Services.{GeneralSettings, SettingsService}
+  alias Escalated.Services.{GeneralSettings, InboundEmailSettings, SettingsService}
   alias Escalated.Test.Router
 
   @path "/support/admin/settings"
   @admin %{id: 1, is_admin: true}
 
   setup do
-    keys = [
-      :admin_check,
-      :route_prefix | Enum.map(GeneralSettings.supported_keys(), &String.to_existing_atom/1)
-    ]
+    keys =
+      [
+        :admin_check,
+        :route_prefix,
+        :email_inbound_secret,
+        :agent_replies,
+        :reopen_on_reply,
+        :strip_quoted_requester_replies
+      ] ++
+        Enum.map(
+          GeneralSettings.supported_keys() -- InboundEmailSettings.keys(),
+          &String.to_existing_atom/1
+        )
 
     previous = Map.new(keys, &{&1, Application.fetch_env(:escalated, &1)})
     Enum.each(keys, &Application.delete_env(:escalated, &1))
@@ -34,7 +43,12 @@ defmodule Escalated.Controllers.Admin.GeneralSettingsContractTest do
   test "renders the existing page with exactly the supported typed settings and POST URL" do
     page = visit(:get, @path) |> page()
     assert page["component"] == "Escalated/Admin/Settings"
-    assert page["props"]["supported_settings"] == GeneralSettings.supported_keys()
+
+    # No inbound secret: the agent reply options are hidden, with a note why.
+    assert page["props"]["supported_settings"] ==
+             GeneralSettings.supported_keys() -- InboundEmailSettings.agent_reply_keys()
+
+    assert page["props"]["agent_replies_notice"] =~ "email_inbound_secret"
     assert page["props"]["update_url"] == @path
 
     assert page["props"]["settings"] == %{
@@ -44,10 +58,92 @@ defmodule Escalated.Controllers.Admin.GeneralSettingsContractTest do
              "show_powered_by" => true,
              "two_factor_required" => false,
              "widget_allowed_origins" => "",
-             "widget_enabled" => true
+             "widget_enabled" => true,
+             "agent_replies_enabled" => false,
+             "agent_replies_require_authentication" => true,
+             "agent_replies_allowed_domains" => "",
+             "agent_replies_notify_on_rejection" => true,
+             "agent_replies_trusted_authserv_ids" => "",
+             "reopen_on_requester_reply" => "always",
+             "reopen_on_agent_reply" => "never",
+             "strip_quoted_requester_replies" => false
            }
 
     refute "widget_enabled" in page["props"]["supported_settings"]
+  end
+
+  test "with an inbound secret, lists every reply-by-email option and no note" do
+    Application.put_env(:escalated, :email_inbound_secret, "secret")
+    page = visit(:get, @path) |> page()
+
+    assert page["props"]["supported_settings"] == GeneralSettings.supported_keys()
+    assert page["props"]["agent_replies_notice"] == nil
+
+    for key <- InboundEmailSettings.keys(),
+        do: assert(key in page["props"]["supported_settings"])
+  end
+
+  test "shows the configured reply-by-email options until the page saves its own" do
+    Application.put_env(:escalated, :agent_replies,
+      enabled: true,
+      allowed_domains: ["Example.com", "@corp.example.net"],
+      trusted_authserv_ids: "mx.google.com"
+    )
+
+    Application.put_env(:escalated, :reopen_on_reply, %{requester: "resolved_only"})
+
+    settings = page(visit(:get, @path))["props"]["settings"]
+    assert settings["agent_replies_enabled"] == true
+    assert settings["agent_replies_allowed_domains"] == "example.com, corp.example.net"
+    assert settings["agent_replies_trusted_authserv_ids"] == "mx.google.com"
+    assert settings["reopen_on_requester_reply"] == "resolved_only"
+    assert settings["reopen_on_agent_reply"] == "never"
+
+    conn =
+      visit(:post, @path, %{
+        "agent_replies_enabled" => false,
+        "agent_replies_require_authentication" => false,
+        "agent_replies_allowed_domains" => "Example.com, corp.example.net;example.com",
+        "agent_replies_notify_on_rejection" => false,
+        "agent_replies_trusted_authserv_ids" => "",
+        "reopen_on_requester_reply" => "never",
+        "reopen_on_agent_reply" => "always",
+        "strip_quoted_requester_replies" => true
+      })
+
+    assert conn.status in [302, 303]
+    assert get_session(conn, "inertia_errors") in [nil, %{}]
+
+    settings = page(visit(:get, @path))["props"]["settings"]
+    assert settings["agent_replies_enabled"] == false
+    assert settings["agent_replies_require_authentication"] == false
+    assert settings["agent_replies_allowed_domains"] == "example.com, corp.example.net"
+    assert settings["agent_replies_notify_on_rejection"] == false
+    # Saved empty: wins over the configured list.
+    assert settings["agent_replies_trusted_authserv_ids"] == ""
+    assert settings["reopen_on_requester_reply"] == "never"
+    assert settings["reopen_on_agent_reply"] == "always"
+    assert settings["strip_quoted_requester_replies"] == true
+
+    current = InboundEmailSettings.current()
+    assert current.agent_replies.allowed_domains == ["example.com", "corp.example.net"]
+    assert current.agent_replies.trusted_authserv_ids == []
+  end
+
+  test "rejects invalid reply-by-email values and saves none of the form" do
+    for {key, value} <- [
+          {"agent_replies_enabled", "sometimes"},
+          {"agent_replies_allowed_domains", "example.com, not a domain!"},
+          {"agent_replies_trusted_authserv_ids", "-bad-"},
+          {"reopen_on_requester_reply", "sometimes"},
+          {"reopen_on_agent_reply", nil}
+        ] do
+      conn = visit(:post, @path, %{key => value, "show_powered_by" => false}, @admin, false)
+      assert conn.status == 422
+      assert Jason.decode!(conn.resp_body)["errors"][key]
+    end
+
+    assert Escalated.repo().all(EscalatedSetting) == []
   end
 
   test "saves and returns the sites allowed to embed the widget" do

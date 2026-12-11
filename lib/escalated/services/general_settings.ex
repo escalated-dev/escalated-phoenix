@@ -5,10 +5,14 @@ defmodule Escalated.Services.GeneralSettings do
   Database values override host configuration. Connection and compile-time
   configuration remain in the application environment. Writes validate the
   entire allowlist before a transaction, and upsert safely on every adapter.
+
+  The reply-by-email options (`Escalated.Services.InboundEmailSettings`) are
+  saved through the same form and listed here too.
   """
   import Ecto.Query
 
   alias Escalated.Schemas.EscalatedSetting
+  alias Escalated.Services.InboundEmailSettings
   alias Escalated.WidgetOrigins
 
   @defaults %{
@@ -27,7 +31,9 @@ defmodule Escalated.Services.GeneralSettings do
   @text_keys ["widget_allowed_origins"]
   @max_text_length 5000
 
-  @keys Enum.sort(@boolean_keys ++ @text_keys)
+  @inbound_keys InboundEmailSettings.keys()
+
+  @keys Enum.sort(@boolean_keys ++ @text_keys ++ @inbound_keys)
 
   def supported_keys, do: @keys
 
@@ -37,6 +43,8 @@ defmodule Escalated.Services.GeneralSettings do
       |> Escalated.repo().all()
       |> Map.new()
 
+    inbound = InboundEmailSettings.page_values(Map.take(stored, @inbound_keys))
+
     booleans =
       Map.new(@defaults, fn {key, default} ->
         name = Atom.to_string(key)
@@ -44,7 +52,9 @@ defmodule Escalated.Services.GeneralSettings do
         {name, boolean(Map.get(stored, name), configured)}
       end)
 
-    Map.merge(booleans, Map.new(@text_keys, &{&1, Map.get(stored, &1) || ""}))
+    booleans
+    |> Map.merge(Map.new(@text_keys, &{&1, Map.get(stored, &1) || ""}))
+    |> Map.merge(inbound)
   end
 
   # `two_factor_required` defaults to `two_factor: [required: ...]` (env
@@ -62,6 +72,7 @@ defmodule Escalated.Services.GeneralSettings do
         cond do
           key not in @keys -> Map.put(errors, key, "This setting is not supported.")
           key in @text_keys -> text_error(errors, key, value)
+          key in @inbound_keys -> inbound_error(errors, key, value)
           parse_boolean(value) == :error -> Map.put(errors, key, "Must be a boolean.")
           true -> errors
         end
@@ -95,12 +106,24 @@ defmodule Escalated.Services.GeneralSettings do
     end
   end
 
+  defp stored_value(key, value) when key in @inbound_keys do
+    {:ok, stored, type} = InboundEmailSettings.validate(key, value)
+    {stored, type}
+  end
+
   defp stored_value(key, value) when key in @text_keys,
     do: {key |> normalize_text(value) |> elem(1), "string"}
 
   defp stored_value(_key, value) do
     {:ok, value} = parse_boolean(value)
     {if(value, do: "1", else: "0"), "boolean"}
+  end
+
+  defp inbound_error(errors, key, value) do
+    case InboundEmailSettings.validate(key, value) do
+      {:ok, _stored, _type} -> errors
+      {:error, message} -> Map.put(errors, key, message)
+    end
   end
 
   defp text_error(errors, key, value) do

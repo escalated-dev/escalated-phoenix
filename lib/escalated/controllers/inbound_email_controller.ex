@@ -18,6 +18,13 @@ defmodule Escalated.Controllers.InboundEmailController do
   `Escalated.user_repo/0`, so with tenancy enabled they are scoped to
   the tenant the host's pipeline resolved for this request.
 
+  ## Agent replies by email
+
+  While switched on (`Escalated.Services.InboundEmailSettings`), a message
+  sent to a staff member's own Reply-To posts on the ticket as them, or is
+  rejected (`Escalated.Services.Email.Inbound.AgentReply`). It never opens a
+  ticket. See `docs/agent-email-replies.md`.
+
   ## Authentication
 
   Guarded by a constant-time shared-secret check on the
@@ -37,7 +44,9 @@ defmodule Escalated.Controllers.InboundEmailController do
 
   ## Responses
 
-    * `200 OK` — `%{"status" => "matched" | "unmatched", "ticket_id" => id | nil}`
+    * `200 OK` — `%{"status" => "matched" | "created" | "skipped" | "rejected" | "ignored",
+      "ticket_id" => id | nil}`, plus `"reason"` for a rejected or ignored
+      agent reply
     * `401 Unauthorized` — secret mismatch
     * `400 Bad Request` — unknown adapter / invalid payload
   """
@@ -45,8 +54,9 @@ defmodule Escalated.Controllers.InboundEmailController do
   import Plug.Conn
 
   alias Escalated.Schemas.{Contact, Ticket}
+  alias Escalated.Services.Email.AgentReplyRejection
   alias Escalated.Services.Email.Inbound.Service
-  alias Escalated.Services.TicketService
+  alias Escalated.Services.{InboundEmailSettings, TicketService}
 
   @default_parsers [Escalated.Services.Email.Inbound.PostmarkParser]
 
@@ -93,7 +103,7 @@ defmodule Escalated.Controllers.InboundEmailController do
       {:ok, message} ->
         lookup = default_lookup()
         writer = default_writer()
-        options = %{inbound_secret: inbound_secret()}
+        options = Map.put(InboundEmailSettings.current(), :inbound_secret, inbound_secret())
 
         case Service.process(message, lookup, writer, options) do
           {:ok, result} ->
@@ -102,7 +112,8 @@ defmodule Escalated.Controllers.InboundEmailController do
               "outcome" => Atom.to_string(result.outcome),
               "ticket_id" => result.ticket_id,
               "reply_id" => result.reply_id,
-              "pending_attachment_downloads" => result.pending_attachment_downloads
+              "pending_attachment_downloads" => result.pending_attachment_downloads,
+              "reason" => Map.get(result, :reason)
             })
 
           {:error, _reason} ->
@@ -121,6 +132,8 @@ defmodule Escalated.Controllers.InboundEmailController do
   defp status_string(:replied_to_existing), do: "matched"
   defp status_string(:created_new), do: "created"
   defp status_string(:skipped), do: "skipped"
+  defp status_string(:rejected), do: "rejected"
+  defp status_string(:ignored), do: "ignored"
 
   defp default_lookup do
     repo = Escalated.repo()
@@ -128,8 +141,29 @@ defmodule Escalated.Controllers.InboundEmailController do
     %{
       get_ticket_by_id: fn id -> repo.get(Ticket, id) end,
       get_ticket_by_reference: fn ref -> repo.get_by(Ticket, reference: ref) end,
-      requester_emails: &requester_emails(repo, &1)
+      requester_emails: &requester_emails(repo, &1),
+      get_user: &agent_user/1,
+      can_reply?: &agent_can_reply?/3
     }
+  end
+
+  # The staff member an agent reply address names, through the same lookup
+  # ticket access uses (tenant-scoped with tenancy on).
+  defp agent_user(user_id) do
+    if Escalated.config(:user_schema), do: Escalated.TicketVisibility.load_user(user_id)
+  rescue
+    Ecto.Query.CastError -> nil
+  end
+
+  # Staff (the agent or admin gate), able to see this ticket (department and
+  # account scoping), and, while roles and permissions are on, holding
+  # reply.create (reply.create_internal for a #note).
+  defp agent_can_reply?(user, ticket, kind) do
+    permission = if kind == :note, do: "reply.create_internal", else: "reply.create"
+
+    (Escalated.Permissions.agent?(user) or Escalated.Permissions.admin?(user)) and
+      Escalated.TicketVisibility.can_view?(ticket, user) and
+      Escalated.Permissions.allows?(user, permission)
   end
 
   # Every address that identifies the ticket's requester: the inline guest
@@ -168,9 +202,17 @@ defmodule Escalated.Controllers.InboundEmailController do
     %{
       create: fn attrs -> TicketService.create(attrs) end,
       add_reply: fn ticket, attrs -> TicketService.reply(ticket, attrs) end,
-      reopen: fn ticket ->
-        TicketService.transition_status(ticket, "reopened", actor_id: ticket.requester_id)
-      end
+      reopen: fn ticket, actor_id ->
+        TicketService.transition_status(ticket, "reopened", actor_id: actor_id)
+      end,
+      add_agent_reply: fn ticket, user, attrs ->
+        TicketService.reply(ticket, %{
+          body: attrs.body,
+          author_id: user.id,
+          is_internal: attrs.is_internal
+        })
+      end,
+      notify_rejection: &AgentReplyRejection.notify/1
     }
   end
 

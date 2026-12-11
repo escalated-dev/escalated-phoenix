@@ -117,6 +117,7 @@
 **Email**
 - Notifications through your Swoosh mailer
 - Inbound via Postmark, Mailgun, SES
+- Agents can answer by replying to the email
 - Correct threading in mail clients
 - Branded templates
 
@@ -161,7 +162,7 @@ SLA checks, escalation rules, automations, delayed actions and snooze wake-ups o
 ## Learn more
 
 - [All features](docs/features.md) · [Getting started](docs/getting-started.md) · [Configuration, UI rendering and plugs](docs/configuration.md)
-- [Ticket subjects, actions, usage and translations](docs/customization.md) · [Notification and inbound email](docs/email.md)
+- [Ticket subjects, actions, usage and translations](docs/customization.md) · [Notification and inbound email](docs/email.md) · [Agent reply by email](docs/agent-email-replies.md)
 - [Access control](docs/access-control.md) · [API tokens](docs/api-tokens.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
 - [Merchant and guest access](docs/merchant-and-guest-access.md) · [Embedding the widget](docs/embedding-the-widget.md)
 - [Agent panel](docs/agent-panel.md) · [Embedding the admin](docs/embedding-admin.md) · [Newsletters](docs/newsletters.md) · [Connect an AI assistant (MCP)](docs/mcp.md)

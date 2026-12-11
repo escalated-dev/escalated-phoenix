@@ -30,6 +30,13 @@ defmodule Escalated.Notifications do
   `:email_inbound_secret` is set, a signed `Reply-To`, so replies by email
   thread back onto the ticket.
 
+  While agent replies by email are on (`Escalated.Services.InboundEmailSettings`),
+  a staff recipient who is not the ticket's requester gets a Reply-To bound to
+  them, so their reply posts on the ticket as them
+  (`Escalated.Services.Email.Inbound.AgentReply`). Everyone else, and everyone
+  while the option is off, gets the ticket's Reply-To as before. See
+  `docs/agent-email-replies.md`.
+
   ## Configuration
 
   Nothing is sent until the host names how to send it:
@@ -52,7 +59,7 @@ defmodule Escalated.Notifications do
 
   alias Escalated.Emails.TicketEmail
   alias Escalated.Schemas.{Contact, Ticket}
-  alias Escalated.Services.Followers
+  alias Escalated.Services.{Followers, InboundEmailSettings}
 
   @swoosh_email Swoosh.Email
 
@@ -80,14 +87,43 @@ defmodule Escalated.Notifications do
   @doc "True when emails will be sent: a mailer is configured and :email is a channel."
   def enabled?, do: not is_nil(delivery()) and email_channel?()
 
+  @doc """
+  Send one already-built message (a map with :to, :from, :subject, :headers,
+  :html_body and :text_body) the way notifications are sent: only while
+  `enabled?/0`, inline or in a separate process as `:notification_sync`
+  says, and never raising. Always returns `:ok`.
+  """
+  def deliver_message(message) when is_map(message) do
+    case delivery() do
+      nil -> :ok
+      delivery -> if email_channel?(), do: deliver(delivery, message)
+    end
+
+    :ok
+  rescue
+    error ->
+      Logger.warning(
+        "Escalated email \"#{message[:subject]}\" failed: #{Exception.message(error)}"
+      )
+
+      :ok
+  end
+
   # --- Who gets what ---
 
   defp messages("ticket.created", %{ticket: %Ticket{} = ticket}) do
     subject = "[#{ticket.reference}] New Ticket: #{ticket.subject}"
+    options = reply_options()
 
     [requester_address(ticket) | agent_addresses(ticket, [ticket.assigned_to])]
     |> addresses()
-    |> Enum.map(&TicketEmail.new_ticket_email(ticket, &1, subject: subject))
+    |> Enum.map(fn recipient ->
+      TicketEmail.new_ticket_email(
+        ticket,
+        recipient.email,
+        [subject: subject] ++ email_options(ticket, recipient, options)
+      )
+    end)
   end
 
   defp messages("reply.created", %{ticket: %Ticket{} = ticket, reply: reply} = context) do
@@ -108,9 +144,18 @@ defmodule Escalated.Notifications do
           &(same_id?(&1, user_requester_id(ticket)) or same_id?(&1, ticket.assigned_to))
         )
 
+      options = reply_options()
+
       (requester ++ agent_addresses(ticket, assignee ++ followers))
       |> addresses()
-      |> Enum.map(&TicketEmail.reply_email(ticket, reply, &1))
+      |> Enum.map(fn recipient ->
+        TicketEmail.reply_email(
+          ticket,
+          reply,
+          recipient.email,
+          email_options(ticket, recipient, options)
+        )
+      end)
     end
   end
 
@@ -182,10 +227,45 @@ defmodule Escalated.Notifications do
 
   defp notice(ticket, recipients, subject, lines) do
     lines = Enum.reject(lines, &is_nil/1)
+    options = reply_options()
 
     recipients
     |> addresses()
-    |> Enum.map(&TicketEmail.notice_email(ticket, &1, subject, lines))
+    |> Enum.map(fn recipient ->
+      TicketEmail.notice_email(
+        ticket,
+        recipient.email,
+        subject,
+        lines,
+        email_options(ticket, recipient, options)
+      )
+    end)
+  end
+
+  # Read once per event: whether the marker goes on every copy, and whether
+  # staff copies get their own Reply-To.
+  defp reply_options do
+    current = InboundEmailSettings.current()
+
+    %{
+      marker: InboundEmailSettings.reply_marker_enabled?(current),
+      agent_replies: current.agent_replies.enabled
+    }
+  rescue
+    error ->
+      Logger.warning("Escalated reply-by-email settings unavailable: #{Exception.message(error)}")
+      %{marker: false, agent_replies: false}
+  end
+
+  # A staff recipient who is not the ticket's requester gets their own
+  # Reply-To while agent replies are on; everyone else the ticket's.
+  defp email_options(ticket, recipient, options) do
+    agent_id =
+      if options.agent_replies and recipient.staff? and
+           not same_id?(recipient.user_id, user_requester_id(ticket)),
+         do: recipient.user_id
+
+    [reply_marker: options.marker, agent_reply_to: agent_id]
   end
 
   # A reply was written by the requester when its author is the requesting
@@ -205,11 +285,16 @@ defmodule Escalated.Notifications do
   defp user_requester_id(%Ticket{requester_type: "guest"}), do: nil
   defp user_requester_id(%Ticket{requester_id: id}), do: id
 
+  # A recipient: the address, and for staff their user id. The requester
+  # never counts as staff here, so their copy keeps the ticket's Reply-To.
   defp requester_address(%Ticket{} = ticket) do
-    case user_requester_id(ticket) do
-      nil -> present(ticket.guest_email) || contact_email(ticket)
-      id -> user_email(id) || present(ticket.guest_email)
-    end
+    email =
+      case user_requester_id(ticket) do
+        nil -> present(ticket.guest_email) || contact_email(ticket)
+        id -> user_email(id) || present(ticket.guest_email)
+      end
+
+    email && %{email: email, user_id: nil, staff?: false}
   end
 
   defp agent_addresses(ticket, ids) do
@@ -217,19 +302,33 @@ defmodule Escalated.Notifications do
 
     ticket
     |> Escalated.TicketVisibility.recipients(ids)
-    |> Enum.map(&user_email/1)
+    |> Enum.map(&staff_recipient/1)
+  end
+
+  defp staff_recipient(id) do
+    case load_user(id) do
+      %{email: email} = user ->
+        case present(email) do
+          nil -> nil
+          email -> %{email: email, user_id: id, staff?: Escalated.Permissions.agent?(user)}
+        end
+
+      _ ->
+        nil
+    end
   end
 
   defp user_email(id) do
-    case Escalated.config(:user_schema) do
-      nil ->
-        nil
+    case load_user(id) do
+      %{email: email} -> present(email)
+      _ -> nil
+    end
+  end
 
-      schema ->
-        case Escalated.user_repo().get(schema, id) do
-          %{email: email} -> present(email)
-          _ -> nil
-        end
+  defp load_user(id) do
+    case Escalated.config(:user_schema) do
+      nil -> nil
+      schema -> Escalated.user_repo().get(schema, id)
     end
   rescue
     Ecto.Query.CastError -> nil
@@ -244,11 +343,12 @@ defmodule Escalated.Notifications do
     end
   end
 
-  # One message per address, compared case-insensitively.
+  # One message per address, compared case-insensitively; the first
+  # recipient with an address wins (the requester comes first).
   defp addresses(list) do
     list
     |> Enum.reject(&is_nil/1)
-    |> Enum.uniq_by(&String.downcase/1)
+    |> Enum.uniq_by(&String.downcase(&1.email))
   end
 
   defp present(value) when is_binary(value) do
