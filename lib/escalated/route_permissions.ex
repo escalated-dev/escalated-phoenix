@@ -82,6 +82,8 @@ defmodule Escalated.RoutePermissions do
       Agent.PanelController => %{kb_search: ["kb.view"], *: []},
       Agent.TicketController => agent_ticket,
       Admin.TicketController => agent_ticket,
+      # AI assist: any agent who can see the ticket (docs/ai-assist.md).
+      Agent.AiAssistController => %{*: view},
       # Bulk: per action, see required/2.
       Escalated.Controllers.BulkActionController => %{bulk: view},
       Admin.TicketMergeController => %{search: view, merge: ["ticket.merge"]},
@@ -91,6 +93,11 @@ defmodule Escalated.RoutePermissions do
       Admin.AgentSearchController => %{search: view},
       Agent.SavedViewController => %{*: view},
       Agent.CannedResponseController => %{index: view},
+      # Connect an AI assistant: the agent's own MCP tokens, no permission
+      # beyond the agent gate (docs/mcp.md).
+      Agent.McpConnectionController => %{*: []},
+      # The MCP endpoint: each tool checks the permission it needs.
+      Api.McpController => %{*: []},
       Agent.MacroController => %{index: ["macro.view"], apply: ["macro.view", "ticket.edit"]},
       Api.TicketController => %{
         index: view,
@@ -189,11 +196,19 @@ defmodule Escalated.RoutePermissions do
         public_tickets: ["settings.view"],
         *: ["settings.manage"]
       },
+      # AI assist: the page and the usage log read; everything else, the
+      # outbound test and model list included, manages.
+      Admin.AiAssistSettingsController => %{
+        index: ["settings.view"],
+        usage: ["settings.view"],
+        *: ["settings.manage"]
+      },
       Admin.CsatSettingsController => settings_screen(),
       Admin.DataRetentionController => settings_screen(),
       Admin.EmailSettingsController => settings_screen(),
       Admin.DatabaseConnectionController => settings_screen(),
       Admin.SsoSettingsController => settings_screen(),
+      Admin.McpSettingsController => settings_screen(),
       Admin.ImportController => %{*: ["settings.manage"]},
 
       # The signed-in user's own two-factor enrolment: every staff user, no

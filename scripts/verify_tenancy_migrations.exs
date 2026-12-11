@@ -88,7 +88,9 @@ defmodule PhoenixTenancyMigrationProbe do
             "sso_message_ids",
             "ticket_reads",
             "customer_presence",
-            "notifications"
+            "notifications",
+            "ai_connections",
+            "ai_requests"
           ])
       )
       |> Enum.map(&Escalated.table_name(&1.name))

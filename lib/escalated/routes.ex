@@ -91,12 +91,21 @@ defmodule Escalated.Routes do
     {"escalated.agent.tickets.split", "agent/tickets/{ticket}/split", @post},
     {"escalated.agent.tickets.read", "agent/tickets/{ticket}/read", @post},
     {"escalated.agent.tickets.unread", "agent/tickets/{ticket}/unread", @post},
+    # AI assist (docs/ai-assist.md).
+    {"escalated.agent.tickets.ai.suggest-reply", "agent/tickets/{ticket}/ai/suggest-reply",
+     @post},
+    {"escalated.agent.tickets.ai.summarize", "agent/tickets/{ticket}/ai/summarize", @post},
+    {"escalated.agent.ai.rewrite", "agent/ai/rewrite", @post},
     # The agent panel's data (ADR 2026-11-05-agent-panel-data).
     {"escalated.agent.status", "agent/status", ["PUT" | @post]},
     {"escalated.agent.kb.search", "agent/kb/search", @get},
     {"escalated.agent.notifications.index", "agent/notifications", @get},
     {"escalated.agent.notifications.read", "agent/notifications/{id}/read", @post},
     {"escalated.agent.notifications.read-all", "agent/notifications/read-all", @post},
+    # Connect an AI assistant (docs/mcp.md).
+    {"escalated.agent.mcp.index", "agent/ai-assistants", @get},
+    {"escalated.agent.mcp.tokens.store", "agent/ai-assistants/tokens", @post},
+    {"escalated.agent.mcp.tokens.destroy", "agent/ai-assistants/tokens/{token}", @delete},
     # Live chat on the ticket page, keyed by the ChatSession id the page
     # carries as `chat_session_id` (Laravel serves them under /admin/chat).
     {"escalated.admin.chat.end", "agent/chat/{session}/end", @post},
@@ -146,6 +155,16 @@ defmodule Escalated.Routes do
     # Admin: settings.
     {"escalated.admin.settings", "admin/settings", @get},
     {"escalated.admin.settings.update", "admin/settings", @post},
+    {"escalated.admin.settings.ai", "admin/settings/ai", @get},
+    {"escalated.admin.settings.ai.update", "admin/settings/ai", @post},
+    {"escalated.admin.settings.ai.usage", "admin/settings/ai/usage", @get},
+    {"escalated.admin.settings.ai.test", "admin/settings/ai/test", @post},
+    {"escalated.admin.settings.ai.models", "admin/settings/ai/models", @post},
+    {"escalated.admin.settings.ai.connections.store", "admin/settings/ai/connections", @post},
+    {"escalated.admin.settings.ai.connections.update",
+     "admin/settings/ai/connections/{connection}", ["PUT"]},
+    {"escalated.admin.settings.ai.connections.destroy",
+     "admin/settings/ai/connections/{connection}", @delete},
     {"escalated.admin.settings.csat", "admin/settings/csat", @get},
     {"escalated.admin.settings.csat.update", "admin/settings/csat", @post},
     {"escalated.admin.settings.public-tickets", "admin/settings/public-tickets", @get},
@@ -160,6 +179,8 @@ defmodule Escalated.Routes do
     {"escalated.admin.settings.data-retention.update", "admin/settings/data-retention", @post},
     {"escalated.admin.settings.email", "admin/settings/email", @get},
     {"escalated.admin.settings.email.update", "admin/settings/email", @post},
+    {"escalated.admin.settings.mcp", "admin/settings/mcp", @get},
+    {"escalated.admin.settings.mcp.update", "admin/settings/mcp", @post},
     {"escalated.admin.two-factor.index", "admin/settings/two-factor", @get},
     {"escalated.admin.two-factor.setup", "admin/settings/two-factor/setup", @post},
     {"escalated.admin.two-factor.confirm", "admin/settings/two-factor/confirm", @post},

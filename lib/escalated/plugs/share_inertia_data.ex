@@ -55,6 +55,15 @@ defmodule Escalated.Plugs.ShareInertiaData do
       # Whether this staff user must set up two-factor before using anything.
       two_factor_required: Escalated.Services.TwoFactorService.must_enrol?(user)
     }
+    |> put_mcp_connect_url(user, config)
+  end
+
+  # The agent's "Connect an AI assistant" page, linked from the agent rail
+  # while an admin has the MCP server on (docs/mcp.md). Absent otherwise.
+  defp put_mcp_connect_url(props, user, config) do
+    if Escalated.Permissions.agent?(user) and Escalated.Mcp.Settings.enabled?(),
+      do: Map.put(props, :mcp_connect_url, config.route_prefix <> "/agent/ai-assistants"),
+      else: props
   end
 
   defp share_data(conn, config) do

@@ -41,7 +41,9 @@ defmodule Escalated.Controllers.Admin.SettingsController do
       update_url: settings_path(),
       # Whether the recurring jobs run (the SLA check's heartbeat); the page
       # warns while `healthy` is false.
-      scheduler: Escalated.Scheduler.status()
+      scheduler: Escalated.Scheduler.status(),
+      # Settings that have a page of their own, linked from this one.
+      setting_pages: setting_pages()
     })
   end
 
@@ -56,6 +58,20 @@ defmodule Escalated.Controllers.Admin.SettingsController do
     else
       {GeneralSettings.supported_keys(), nil}
     end
+  end
+
+  # `{key, label, description, url}` for each settings page of its own.
+  defp setting_pages do
+    [
+      %{
+        key: "mcp",
+        label: "MCP server",
+        description:
+          "Let agents connect AI assistants such as Claude, Cursor or VS Code to work " <>
+            "tickets as themselves.",
+        url: Escalated.Embed.admin_path("/settings/mcp")
+      }
+    ]
   end
 
   def update(conn, params) do
