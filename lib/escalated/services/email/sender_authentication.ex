@@ -152,6 +152,25 @@ defmodule Escalated.Services.Email.SenderAuthentication do
 
   def from_ses_receipt(_receipt, _envelope_from, _dkim_signatures), do: nil
 
+  @doc """
+  What the SES parser records for a notification that carries no verdicts at
+  all: still SES, so no header inside the message is consulted, and judged
+  `:not_configured` by `evaluate/3` (the receipt rule is not scanning).
+  """
+  @spec ses_without_verdicts() :: result()
+  def ses_without_verdicts do
+    %{
+      source: @source_ses,
+      authserv_id: nil,
+      spf: nil,
+      spf_domain: nil,
+      dkim: nil,
+      dkim_domains: [],
+      dmarc: nil,
+      dmarc_domain: nil
+    }
+  end
+
   defp verdict(receipt, key) do
     case receipt[key] do
       %{"status" => status} when is_binary(status) -> String.downcase(status)
@@ -205,6 +224,9 @@ defmodule Escalated.Services.Email.SenderAuthentication do
   @spec evaluate(result() | nil, String.t(), [String.t()]) :: verdict()
   def evaluate(authentication, from_domain, trusted_authserv_ids \\ []) do
     cond do
+      source(authentication) == @source_ses and no_verdicts?(authentication) ->
+        :not_configured
+
       source(authentication) == @source_ses ->
         judge(authentication, from_domain)
 
@@ -227,6 +249,9 @@ defmodule Escalated.Services.Email.SenderAuthentication do
 
   defp source(%{source: source}), do: source
   defp source(_), do: nil
+
+  defp no_verdicts?(authentication),
+    do: Enum.all?([:spf, :dkim, :dmarc], &is_nil(authentication[&1]))
 
   defp judge(authentication, from_domain),
     do: if(results_pass?(authentication, from_domain), do: :pass, else: :fail)

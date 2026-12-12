@@ -446,6 +446,22 @@ defmodule Escalated.Mcp.McpToolsTest do
                "status" => "in_progress"
              })["changes"] == ["status set to in_progress"]
     end
+
+    test "assigning needs ticket.assign however assign_to_me is spelled", ctx do
+      {:ok, _} = Escalated.Tenancy.Provisioner.seed()
+      Application.put_env(:escalated, :access, roles_permissions: true)
+      give!(ctx.agent, ["ticket.view", "ticket.edit"])
+      ticket = ticket!(ctx)
+
+      for spelling <- [true, "true", "1", 1, "yes", "on"] do
+        assert tool_error!(ctx.plain, "update_ticket", %{
+                 "reference" => ticket.reference,
+                 "assign_to_me" => spelling
+               }) == "You do not have the permission this needs: ticket.assign."
+      end
+
+      assert is_nil(repo().get(Ticket, ticket.id).assigned_to)
+    end
   end
 
   test "an unknown tool and bad arguments", ctx do

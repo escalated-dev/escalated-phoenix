@@ -165,6 +165,21 @@ defmodule Escalated.Services.MentionWiringTest do
       refute_received {:mentioned, _}
     end
 
+    test "a user who is not staff is never mentioned, even with visibility scoping off" do
+      insert_user!(%{name: "Cora", email: "cora@example.com", is_agent: false})
+      ticket = create_ticket!()
+
+      {:ok, reply} =
+        TicketService.reply(ticket, %{
+          body: "ask @Cora or @cora@example.com",
+          is_internal: true,
+          author_id: 999
+        })
+
+      assert mentions_for(reply.id) == []
+      refute_received {:mentioned, _}
+    end
+
     test "an author mentioning themselves is skipped" do
       agent = insert_user!(%{name: "agent", email: "agent@example.com", is_agent: true})
       ticket = create_ticket!()

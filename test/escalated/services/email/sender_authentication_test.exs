@@ -234,4 +234,32 @@ defmodule Escalated.Services.Email.SenderAuthenticationTest do
 
     assert %{source: "ses", dmarc: "fail", dkim: "fail", spf: "pass"} = message.authentication
   end
+
+  test "an SES notification with no verdicts is not configured, trusted servers or not" do
+    notification = %{
+      "mail" => %{
+        "source" => "dana@example.com",
+        "headers" => [
+          %{
+            "name" => "Authentication-Results",
+            "value" => "mx.trusted.test; dmarc=pass header.from=example.com"
+          }
+        ],
+        "commonHeaders" => %{
+          "from" => ["dana@example.com"],
+          "to" => ["support@d.test"],
+          "subject" => "x"
+        }
+      },
+      "receipt" => %{}
+    }
+
+    {:ok, message} =
+      SESParser.parse(%{"Type" => "Notification", "Message" => Jason.encode!(notification)})
+
+    for trusted <- [[], ["mx.trusted.test"]] do
+      assert SenderAuthentication.evaluate(message.authentication, "example.com", trusted) ==
+               :not_configured
+    end
+  end
 end
