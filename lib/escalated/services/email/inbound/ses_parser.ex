@@ -137,11 +137,15 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
 
     source = Map.get(mail, "source")
 
-    SenderAuthentication.from_ses_receipt(
-      Map.get(notification, "receipt") || %{},
-      if(is_binary(source), do: source),
-      dkim_signatures
-    )
+    # A notification without verdicts stays SES, so it reads as "not
+    # configured" rather than as a header result that failed.
+    receipt = Map.get(notification, "receipt") || %{}
+    envelope_from = if is_binary(source), do: source
+
+    case SenderAuthentication.from_ses_receipt(receipt, envelope_from, dkim_signatures) do
+      nil -> SenderAuthentication.ses_without_verdicts()
+      result -> result
+    end
   end
 
   # SES's `commonHeaders.from` / `.to` are arrays of RFC 5322
