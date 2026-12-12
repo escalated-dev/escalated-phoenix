@@ -113,8 +113,7 @@ defmodule Escalated.Services.MentionService do
     |> Enum.uniq()
     |> Enum.reject(&self_mention?(&1, author_id))
     |> then(&Escalated.TicketVisibility.recipients(ticket, &1))
-    |> Enum.filter(&Escalated.TicketVisibility.can_assign?(ticket, &1))
-    |> Enum.filter(&staff_who_can_see?(ticket, &1))
+    |> Enum.filter(&mentionable?(ticket, &1))
     |> Enum.map(&create_and_notify(reply, ticket, &1))
     |> Enum.reject(&is_nil/1)
   end
@@ -197,9 +196,14 @@ defmodule Escalated.Services.MentionService do
     )
   end
 
-  # Only staff who can see the ticket are mentioned. The two filters above
-  # pass everyone while visibility scoping is off, which would let a note
-  # notify a customer named in it.
+  # Only staff who can see the ticket are mentioned. `can_assign?/2` (and
+  # `recipients/2` above) pass everyone while visibility scoping is off, which
+  # would let a note notify a customer named in it.
+  defp mentionable?(ticket, user_id) do
+    assignable? = Escalated.TicketVisibility.can_assign?(ticket, user_id)
+    assignable? and staff_who_can_see?(ticket, user_id)
+  end
+
   defp staff_who_can_see?(ticket, user_id) do
     case Escalated.TicketVisibility.load_user(user_id) do
       nil ->
