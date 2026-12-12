@@ -80,8 +80,12 @@ defmodule Escalated.Mcp.Tools.UpdateTicket do
     []
     |> add_if(status != nil or arguments["priority"] != nil, "ticket.edit")
     |> add_if(status in RoutePermissions.closing_statuses(), "ticket.close")
-    |> add_if(arguments["assign_to_me"] in [true, 1, "1", "true"], "ticket.assign")
+    |> add_if(assign?(arguments["assign_to_me"]), "ticket.assign")
   end
+
+  # The permission check sees the arguments before validation casts them, so
+  # it must read assign_to_me exactly as the validator will ("yes", "on" ...).
+  defp assign?(value), do: Settings.boolean(value, false) == true
 
   # Listed to an agent who may change tickets or take them.
   @impl true
