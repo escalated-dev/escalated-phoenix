@@ -122,8 +122,12 @@ of it (DMARC's relaxed mode without the public suffix list).
 
 Which results count:
 
-- **SES receipt verdicts** always count. They come in the notification body,
-  which reaches the webhook only with the inbound secret.
+- **SES receipt verdicts** come from the signed Amazon SNS notification.
+  The webhook authenticates the relay using `X-Escalated-Inbound-Secret`.
+  The relay must verify the SNS signature and expected topic before adding
+  that header and forwarding the notification. Use the AWS SNS message
+  validator for the topic's signature version. The relay also handles SNS
+  subscription confirmation.
 - **An `Authentication-Results` header** (Postmark, Mailgun) counts only when
   its authserv-id, the name at the start of the header, is in
   `trusted_authserv_ids`. Only the first such header on the message is read.
