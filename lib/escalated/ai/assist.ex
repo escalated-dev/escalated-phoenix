@@ -267,6 +267,7 @@ defmodule Escalated.Ai.Assist do
 
   @doc "Untrusted text cannot open or close the blocks that mark it as data."
   def fence(text) do
-    Regex.replace(~r/<(\/?)\s*(ticket|draft)\b/i, text, "[\\1\\2")
+    # Whitespace may sit on either side of the slash ("< /ticket").
+    Regex.replace(~r/<\s*(\/?)\s*(ticket|draft)\b/i, text, "[\\1\\2")
   end
 end
