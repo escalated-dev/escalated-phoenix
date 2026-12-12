@@ -96,6 +96,17 @@ defmodule Escalated.Controllers.AttachmentControllerTest do
     assert download(a.id, nil, "owner").status == 401
   end
 
+  test "an MCP token cannot download attachments, alone or beside a session", %{attachment: a} do
+    Application.put_env(:escalated, :api_tokens_enabled, true)
+    on_exit(fn -> Application.delete_env(:escalated, :api_tokens_enabled) end)
+
+    {:ok, %{plain_text_token: plain}} =
+      Escalated.Services.ApiTokenService.create(900, "MCP: Laptop", ["agent"], nil, "mcp")
+
+    assert download(a.id, nil, plain).status == 401
+    assert download(a.id, %{id: 900, is_agent: true}, plain).status == 403
+  end
+
   test "resolves reply ownership and keeps internal attachments staff-only", %{ticket: ticket} do
     public =
       Escalated.repo().insert!(
