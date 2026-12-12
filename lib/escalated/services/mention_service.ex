@@ -114,6 +114,7 @@ defmodule Escalated.Services.MentionService do
     |> Enum.reject(&self_mention?(&1, author_id))
     |> then(&Escalated.TicketVisibility.recipients(ticket, &1))
     |> Enum.filter(&Escalated.TicketVisibility.can_assign?(ticket, &1))
+    |> Enum.filter(&staff_who_can_see?(ticket, &1))
     |> Enum.map(&create_and_notify(reply, ticket, &1))
     |> Enum.reject(&is_nil/1)
   end
@@ -194,6 +195,19 @@ defmodule Escalated.Services.MentionService do
       %{reply_id: Map.get(reply, :id), mentioned_by: author && Map.get(author, :name)},
       author_id
     )
+  end
+
+  # Only staff who can see the ticket are mentioned. The two filters above
+  # pass everyone while visibility scoping is off, which would let a note
+  # notify a customer named in it.
+  defp staff_who_can_see?(ticket, user_id) do
+    case Escalated.TicketVisibility.load_user(user_id) do
+      nil ->
+        false
+
+      user ->
+        Escalated.Permissions.agent?(user) and Escalated.TicketVisibility.can_view?(ticket, user)
+    end
   end
 
   defp self_mention?(_user_id, nil), do: false
