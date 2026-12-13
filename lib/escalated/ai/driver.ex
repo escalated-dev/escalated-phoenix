@@ -39,6 +39,9 @@ defmodule Escalated.Ai.Driver do
       {:ok, %{status: status, body: raw}} ->
         %{status: status, body: raw || "", json: decode(raw)}
 
+      {:error, :response_too_large} ->
+        raise ProviderError, message: "The provider response exceeded the size limit."
+
       {:error, reason} ->
         message =
           if timeout?(reason),

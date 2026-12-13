@@ -56,9 +56,9 @@ connection.
 
 ### Drivers
 
-Both drivers call the provider with Erlang's `:httpc`; there is no provider SDK
-and no new HTTP dependency. The peer certificate is verified for https,
-connecting times out after 10 seconds and redirects are not followed.
+Both drivers stream responses with Finch and reject bodies larger than 8 MiB.
+They verify the HTTPS peer certificate, use a 10-second connection timeout and
+return redirects as provider errors.
 
 `openai_compatible` posts to `{base_url}/chat/completions` with a system and a
 user message. `Authorization: Bearer <key>` is sent when a key is saved (and
