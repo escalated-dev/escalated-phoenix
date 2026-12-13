@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-12
+
+AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.
+
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later. Upgrade to Elixir 1.18 or later and OTP 26 or later. The release locks Decimal 3.2.1 for its security fix. Run the `20261209000001`, `20261209000002` and `20261210000101` migrations for AI connections, AI requests and token kinds.
+
+Verify SNS signatures at the relay before forwarding the inbound secret. Mentions require staff ticket visibility, internal note text stays out of mail, and MCP tokens cannot download attachments. MCP checks the owner's current staff access.
+
+Phoenix keeps its existing notification configuration. The `notify_agents_by_email` and `notify_requesters_by_email` frontend switches apply to ports exposing them. The workflow `send_notification` email-delivery change applies to Laravel.
 ### Upgrading
 - **Elixir 1.18+ and OTP 26+ are now required** (was Elixir 1.15+). `assent` 0.4, used for OAuth 2 / OIDC sign-in, needs them. Host applications on Elixir 1.15-1.17 must upgrade Elixir before taking this release.
 - **OAuth 2 / OIDC sign-in: nothing to change in the SSO settings.** The provider uses assent's OAuth 2 strategy and reads `sso_oauth_userinfo_url` as JSON, as before. assent 0.4's new `:userinfo_signed_response_alg` requirement applies to its OIDC strategy, which Escalated does not use; a signed (JWT) UserInfo response was not accepted before and still is not.
