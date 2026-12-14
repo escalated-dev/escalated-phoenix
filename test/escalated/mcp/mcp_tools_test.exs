@@ -443,6 +443,21 @@ defmodule Escalated.Mcp.McpToolsTest do
              }) =~ "turned off by your Escalated admin"
     end
 
+    test "host grants restrict MCP with roles off", ctx do
+      Application.put_env(:escalated, :access,
+        staff_permissions: fn _ -> ["ticket.view", "ticket.edit"] end
+      )
+
+      ticket = ticket!(ctx)
+
+      assert tool_error!(ctx.plain, "update_ticket", %{
+               "reference" => ticket.reference,
+               "assign_to_me" => true
+             }) =~ "ticket.assign"
+
+      assert is_nil(repo().get!(Ticket, ticket.id).assigned_to)
+    end
+
     test "closing needs ticket.close while roles and permissions is on", ctx do
       {:ok, _} = Escalated.Tenancy.Provisioner.seed()
       Application.put_env(:escalated, :access, roles_permissions: true)

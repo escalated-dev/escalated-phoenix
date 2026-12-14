@@ -338,6 +338,26 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
     assert to_string(fresh.priority) == "urgent"
   end
 
+  test "host grants restrict staff API with roles off", %{ticket: ticket} do
+    Application.put_env(:escalated, :api_tokens_enabled, true)
+    agent = staff!(:agent)
+
+    Application.put_env(:escalated, :access,
+      staff_permissions: fn user ->
+        if user.id == agent.id, do: ["ticket.view"], else: []
+      end
+    )
+
+    {:ok, %{plain_text_token: plain}} = ApiTokenService.create(agent.id, "CI", ["agent"], nil)
+    assert api(:get, "/support/api/v1/tickets/#{ticket.reference}", plain).status == 200
+
+    assert api(:post, "/support/api/v1/tickets/#{ticket.reference}/assign", plain, %{
+             "agent_id" => agent.id
+           }).status == 403
+
+    assert is_nil(repo().get!(Ticket, ticket.id).assigned_to)
+  end
+
   test "the staff API checks the token owner's permissions", %{ticket: ticket} do
     enforce!()
     Application.put_env(:escalated, :api_tokens_enabled, true)

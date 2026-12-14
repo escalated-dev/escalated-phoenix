@@ -229,8 +229,13 @@ implement the same contract.
 
 ### Tools
 
-`tools/list` shows the tools the settings allow and, while roles and
-permissions is on, that the agent has the permissions for.
+`tools/list` filters tools by settings and the agent's grants.
+With roles disabled, configure `config :escalated, access: [staff_permissions: &MyApp.Support.grants/1]`
+to apply host permissions to MCP and the staff ticket API. Return a list
+of permission slugs for the authenticated user, such as `["ticket.view"]`.
+An empty or invalid result denies actions requiring grants. Omitting the
+resolver preserves the existing staff checks. Built-in roles take precedence
+when enabled.
 
 | Tool | Arguments | Result | Needs |
 |---|---|---|---|
