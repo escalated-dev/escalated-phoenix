@@ -356,6 +356,13 @@ defmodule Escalated.Tenancy.Tables do
       unique_keys: [[:key]]
     },
     %{
+      name: "inbound_receipts",
+      schema: Escalated.Schemas.InboundReceipt,
+      local_refs: %{},
+      host_refs: [],
+      unique_keys: [[:delivery_key]]
+    },
+    %{
       name: "sso_message_ids",
       schema: Escalated.Schemas.SsoMessageId,
       local_refs: %{},

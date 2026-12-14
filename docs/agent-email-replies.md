@@ -89,8 +89,7 @@ Identity comes from the signed address. `From` and sender authentication only
 confirm it.
 
 The webhook answers `{"status": "rejected", "reason": ...}` (or
-`"ignored"`) and the rejection is logged as a warning. No inbound message
-table exists in this package, so nothing else is stored. The notice goes to
+`"ignored"`) and the rejection is logged as a warning. The notice goes to
 the address stored on the user's account, never to the `From` address, at
 most three per person per hour (through `Escalated.RateLimiter`, or your
 `:rate_limit_backend`), and only while `notify_on_rejection` is on. It is
@@ -171,6 +170,14 @@ Italian. HTML-only replies are cut at Gmail's `gmail_quote`, Apple Mail's
 border-top header block, or text matching the lines above; markup above the
 cut is kept. If nothing is left above the cut, a requester's reply is kept
 whole and an agent's is rejected (`empty_body`).
+
+## Provider retries
+
+Run the inbound receipts migration before upgrading. The webhook stores a hash of
+the normalized sender and Message-ID with the outcome and record IDs per tenant.
+The receipt and ticket or reply commit together. Failed writes can retry, and
+deliveries with no ID remain independent. A retry returns the previous outcome
+without sending another notice or queuing attachment downloads again.
 
 ## Hosts that call the inbound service directly
 

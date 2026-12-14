@@ -55,7 +55,7 @@ defmodule Escalated.Controllers.InboundEmailController do
 
   alias Escalated.Schemas.{Contact, Ticket}
   alias Escalated.Services.Email.AgentReplyRejection
-  alias Escalated.Services.Email.Inbound.Service
+  alias Escalated.Services.Email.Inbound.{Delivery, Service}
   alias Escalated.Services.{InboundEmailSettings, TicketService}
 
   @default_parsers [Escalated.Services.Email.Inbound.PostmarkParser]
@@ -105,7 +105,9 @@ defmodule Escalated.Controllers.InboundEmailController do
         writer = default_writer()
         options = Map.put(InboundEmailSettings.current(), :inbound_secret, inbound_secret())
 
-        case Service.process(message, lookup, writer, options) do
+        route = fn -> Service.process(message, lookup, writer, options) end
+
+        case Delivery.once(message, route) do
           {:ok, result} ->
             json(conn, %{
               "status" => status_string(result.outcome),
