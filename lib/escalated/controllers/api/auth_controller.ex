@@ -62,7 +62,7 @@ defmodule Escalated.Controllers.Api.AuthController do
   end
 
   def validate(conn, _params) do
-    conn |> put_status(400) |> json(%{error: "Token is required"})
+    Escalated.Controllers.Api.ExtensionAuthController.validate_bearer(conn)
   end
 
   defp respond(conn, {:ok, data}), do: json(conn, %{data: data})

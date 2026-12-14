@@ -6800,6 +6800,22 @@
       "verb": "POST"
     },
     {
+      "action": ":agents",
+      "controller": "Escalated.Controllers.Api.TicketController",
+      "helper": "escalated_api_ticket",
+      "path": "/support/api/v1/agents",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ApiAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
       "action": ":exchange",
       "controller": "Escalated.Controllers.Api.ExtensionAuthController",
       "helper": "escalated_api_extension_auth",
@@ -6917,6 +6933,22 @@
       "verb": "POST"
     },
     {
+      "action": ":canned",
+      "controller": "Escalated.Controllers.Api.TicketController",
+      "helper": "escalated_api_ticket",
+      "path": "/support/api/v1/canned-responses",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ApiAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
       "action": ":departments",
       "controller": "Escalated.Controllers.Api.ResourceController",
       "helper": "escalated_api_resource",
@@ -7031,6 +7063,22 @@
         "Escalated.Plugs.ResolveTenant",
         "Escalated.Plugs.TicketVisibility",
         "Escalated.Plugs.EnsureKbEnabled"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":macros",
+      "controller": "Escalated.Controllers.Api.TicketController",
+      "helper": "escalated_api_ticket",
+      "path": "/support/api/v1/macros",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ApiAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.EnforceRoutePermissions"
       ],
       "verb": "GET"
     },
@@ -7226,6 +7274,22 @@
       "verb": "POST"
     },
     {
+      "action": ":delete",
+      "controller": "Escalated.Controllers.Api.TicketController",
+      "helper": "escalated_api_ticket",
+      "path": "/support/api/v1/tickets/:reference",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ApiAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "DELETE"
+    },
+    {
       "action": ":show",
       "controller": "Escalated.Controllers.Api.TicketController",
       "helper": "escalated_api_ticket",
@@ -7262,6 +7326,22 @@
       "controller": "Escalated.Controllers.Api.TicketController",
       "helper": "escalated_api_ticket",
       "path": "/support/api/v1/tickets/:reference/assign",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ApiAuthenticate",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":apply_macro",
+      "controller": "Escalated.Controllers.Api.TicketController",
+      "helper": "escalated_api_ticket",
+      "path": "/support/api/v1/tickets/:reference/macro",
       "pipe_through": [
         ":browser",
         "Escalated.Plugs.InertiaErrorPage",

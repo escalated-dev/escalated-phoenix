@@ -84,7 +84,7 @@ defmodule Escalated.Plugs.EnforceRoutePermissions do
   defp refuse(conn, message) do
     conn
     |> put_status(403)
-    |> Phoenix.Controller.json(%{error: message})
+    |> Phoenix.Controller.json(%{error: message, message: message})
     |> halt()
   end
 end

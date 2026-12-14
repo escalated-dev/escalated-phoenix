@@ -338,6 +338,51 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
     assert to_string(fresh.priority) == "urgent"
   end
 
+  test "the staff API checks notes and the complete macro before writing", %{ticket: ticket} do
+    Application.put_env(:escalated, :api_tokens_enabled, true)
+    agent = staff!(:agent)
+
+    Application.put_env(:escalated, :access,
+      staff_permissions: fn _ -> ~w(ticket.view ticket.edit macro.view reply.create) end
+    )
+
+    {:ok, %{plain_text_token: plain}} = ApiTokenService.create(agent.id, "CI", ["agent"], nil)
+    path = "/support/api/v1/tickets/#{ticket.reference}"
+
+    for field <- ["is_internal", "is_internal_note"] do
+      assert api(:post, path <> "/reply", plain, %{field => true, "body" => "private"}).status ==
+               403
+    end
+
+    macro =
+      repo().insert!(%Escalated.Schemas.Macro{
+        name: "Restricted",
+        actions: [
+          %{"type" => "priority", "value" => "urgent"},
+          %{"type" => "add_note", "value" => "private"}
+        ]
+      })
+
+    assert api(:post, path <> "/macro", plain, %{"macro_id" => macro.id}).status == 403
+    assert repo().get!(Ticket, ticket.id).priority == ticket.priority
+    assert repo().aggregate(Escalated.Schemas.Reply, :count) == 0
+  end
+
+  test "the staff API creates a ticket from the flat request", %{ticket: _} do
+    Application.put_env(:escalated, :api_tokens_enabled, true)
+    agent = staff!(:agent)
+    {:ok, %{plain_text_token: plain}} = ApiTokenService.create(agent.id, "CI", ["agent"], nil)
+
+    conn =
+      api(:post, "/support/api/v1/tickets", plain, %{
+        "subject" => "Hello",
+        "description" => "Where is it?"
+      })
+
+    assert conn.status == 201
+    assert Jason.decode!(conn.resp_body)["data"]["requester"]["id"] == agent.id
+  end
+
   test "host grants restrict staff API with roles off", %{ticket: ticket} do
     Application.put_env(:escalated, :api_tokens_enabled, true)
     agent = staff!(:agent)

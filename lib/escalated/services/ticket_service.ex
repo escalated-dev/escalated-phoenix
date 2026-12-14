@@ -783,7 +783,7 @@ defmodule Escalated.Services.TicketService do
       |> sort(filters)
 
     query = Hooks.apply_filters("ticket_list_query", query, [filters])
-    tickets = repo.all(query)
+    tickets = repo.all(paginate(query, filters))
     Hooks.apply_filters("ticket_list_data", tickets, [filters])
   end
 
@@ -800,8 +800,20 @@ defmodule Escalated.Services.TicketService do
     |> Escalated.repo().aggregate(:count)
   end
 
+  defp paginate(query, %{page: page, per_page: size}) do
+    from t in query, limit: ^size, offset: ^((page - 1) * size)
+  end
+
+  defp paginate(query, _), do: query
+
+  defp since(query, %{updated_since: %DateTime{} = at}),
+    do: from(t in query, where: t.updated_at >= ^at)
+
+  defp since(query, _), do: query
+
   defp filter_query(filters) do
     Ticket
+    |> since(filters)
     |> maybe_status(filters)
     |> maybe_open(filters)
     |> maybe_filter(:priority, filters)

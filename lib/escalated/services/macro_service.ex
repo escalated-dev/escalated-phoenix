@@ -23,7 +23,8 @@ defmodule Escalated.Services.MacroService do
   Macros visible to an agent: shared macros plus macros they created.
   """
   @spec list_for_agent(module(), integer()) :: [Macro.t()]
-  def list_for_agent(repo, agent_id) when is_atom(repo) and is_integer(agent_id) do
+  def list_for_agent(repo, agent_id)
+      when is_atom(repo) and (is_integer(agent_id) or is_binary(agent_id)) do
     repo = Escalated.Tenancy.scoped_repo(repo)
 
     Macro
@@ -110,7 +111,7 @@ defmodule Escalated.Services.MacroService do
        do: RuleActions.change_status(ticket, v, actor_id: agent_id)
 
   defp run_action(%{"type" => type, "value" => v}, ticket, agent_id, _mid, _repo)
-       when type in ["change_priority", "set_priority"],
+       when type in ["change_priority", "set_priority", "priority"],
        do: RuleActions.change_priority(ticket, v, actor_id: agent_id)
 
   defp run_action(%{"type" => "assign", "value" => v}, ticket, agent_id, _mid, _repo),

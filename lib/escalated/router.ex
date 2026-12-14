@@ -572,9 +572,14 @@ defmodule Escalated.Router do
               Escalated.Plugs.EnforceRoutePermissions
             ]
 
+            get "/agents", TicketController, :agents
+            get "/macros", TicketController, :macros
+            get "/canned-responses", TicketController, :canned
             get "/tickets", TicketController, :index
             get "/tickets/:reference", TicketController, :show
             post "/tickets", TicketController, :create
+            delete "/tickets/:reference", TicketController, :delete
+            post "/tickets/:reference/macro", TicketController, :apply_macro
             post "/tickets/:reference/reply", TicketController, :reply
             patch "/tickets/:reference/status", TicketController, :status
             patch "/tickets/:reference/priority", TicketController, :priority

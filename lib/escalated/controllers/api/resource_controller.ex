@@ -31,7 +31,13 @@ defmodule Escalated.Controllers.Api.ResourceController do
     departments =
       Department.active() |> Department.ordered() |> Escalated.repo().all()
 
-    json(conn, %{data: Enum.map(departments, &%{id: &1.id, name: &1.name})})
+    json(conn, %{
+      data:
+        Enum.map(
+          departments,
+          &%{id: &1.id, name: &1.name, description: nil, is_active: &1.is_active}
+        )
+    })
   end
 
   def tags(conn, _params) do
