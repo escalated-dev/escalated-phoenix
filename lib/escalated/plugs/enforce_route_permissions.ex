@@ -2,7 +2,8 @@ defmodule Escalated.Plugs.EnforceRoutePermissions do
   @moduledoc """
   Requires the route's permission (`Escalated.RoutePermissions`) from the
   user's roles while roles & permissions is switched on
-  (`Escalated.AccessFeatures`). Does nothing while it is off.
+  (`Escalated.AccessFeatures`). With roles off, staff ticket API routes
+  use the optional host permission resolver.
 
   Runs after `EnsureAdmin` / `EnsureAgent` (and `ApiAuthenticate` on the staff
   API, where the user is the token's owner), so the host gates still decide
@@ -22,7 +23,14 @@ defmodule Escalated.Plugs.EnforceRoutePermissions do
 
   @impl true
   def call(conn, _opts) do
-    if Escalated.AccessFeatures.roles_permissions?(), do: enforce(conn), else: conn
+    if Escalated.AccessFeatures.roles_permissions?() or host_policy?(conn),
+      do: enforce(conn),
+      else: conn
+  end
+
+  defp host_policy?(conn) do
+    not is_nil(Escalated.AccessFeatures.staff_resolver()) and
+      match?({:ok, Escalated.Controllers.Api.TicketController, _}, route(conn))
   end
 
   defp enforce(conn) do
@@ -36,7 +44,7 @@ defmodule Escalated.Plugs.EnforceRoutePermissions do
     with {:ok, user} <- user(conn),
          {:ok, controller, action} <- route(conn),
          {:ok, required} <- required(controller, action, params(conn)) do
-      case required -- Escalated.Permissions.list_slugs_for_user(user) do
+      case required -- (Escalated.Permissions.staff_grants(user) || []) do
         [] -> :ok
         [slug | _] -> {:refuse, "You do not have the required permission: " <> slug}
       end

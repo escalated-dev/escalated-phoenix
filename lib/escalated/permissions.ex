@@ -7,6 +7,26 @@ defmodule Escalated.Permissions do
 
   alias Escalated.Schemas.{AgentProfile, Permission, RoleUser}
 
+  @doc "Resolve staff grants. Only an unconfigured host with roles off has no extra gate."
+  def staff_grants(user) do
+    if Escalated.AccessFeatures.roles_permissions?() do
+      list_slugs_for_user(user)
+    else
+      host_grants(Escalated.AccessFeatures.staff_resolver(), user)
+    end
+  end
+
+  defp host_grants(nil, _user), do: nil
+
+  defp host_grants(resolver, user) when is_function(resolver, 1) do
+    case resolver.(user) do
+      grants when is_list(grants) -> grants
+      _ -> []
+    end
+  end
+
+  defp host_grants(_, _), do: []
+
   @doc """
   Returns true when the user is an Escalated admin.
 

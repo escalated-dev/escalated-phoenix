@@ -44,6 +44,14 @@ defmodule Escalated.AccessFeatures do
   @doc "Whether roles & permissions is switched on (and so enforced)."
   def roles_permissions?, do: enabled?(:roles_permissions)
 
+  @doc "Optional host permission resolver for MCP and the staff ticket API."
+  def staff_resolver do
+    case fetch(Application.get_env(:escalated, :access, []), :staff_permissions) do
+      {:ok, resolver} -> resolver
+      :error -> nil
+    end
+  end
+
   @doc "Whether two-factor authentication is switched on (and so enforced)."
   def two_factor?, do: enabled?(:two_factor)
 

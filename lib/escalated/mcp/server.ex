@@ -166,11 +166,7 @@ defmodule Escalated.Mcp.Server do
   end
 
   # nil while roles & permissions is off: the gates alone decide.
-  defp granted(user) do
-    if Escalated.AccessFeatures.roles_permissions?(),
-      do: Escalated.Permissions.list_slugs_for_user(user),
-      else: nil
-  end
+  defp granted(user), do: Escalated.Permissions.staff_grants(user)
 
   defp version do
     case Application.spec(:escalated, :vsn) do
