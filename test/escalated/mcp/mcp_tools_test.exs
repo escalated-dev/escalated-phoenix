@@ -191,6 +191,19 @@ defmodule Escalated.Mcp.McpToolsTest do
   end
 
   describe "get_ticket" do
+    test "keeps the opening message before the latest 100 replies", ctx do
+      ticket = ticket!(ctx, %{description: "Original question"})
+
+      for i <- 0..100 do
+        {:ok, _} = TicketService.reply(ticket, %{body: "Reply #{i}", author_id: ctx.agent.id})
+      end
+
+      result = tool!(ctx.plain, "get_ticket", %{"reference" => ticket.reference})
+      assert [%{"id" => nil, "body" => "Original question"} | replies] = result["messages"]
+      assert Enum.map(replies, & &1["body"]) == Enum.map(1..100, &"Reply #{&1}")
+      assert result["messages_omitted"] == 1
+    end
+
     test "answers the conversation in order, notes marked, bodies as plain text", ctx do
       ticket = ticket!(ctx)
 

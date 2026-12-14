@@ -58,7 +58,7 @@ defmodule Escalated.Mcp.TicketPresenter do
 
   @doc """
   The summary plus the conversation, oldest first: the opening message, then
-  every reply and internal note (marked).
+  up to the 100 most recent replies and internal notes (marked).
   """
   def detail(%Ticket{} = ticket, ctx) do
     summary = summary(ticket, ctx)
@@ -78,7 +78,7 @@ defmodule Escalated.Mcp.TicketPresenter do
     requester_name = summary["requester"]["name"]
 
     opening =
-      if total <= @max_messages and String.trim(ticket.description || "") != "" do
+      if String.trim(ticket.description || "") != "" do
         [
           %{
             "id" => nil,
