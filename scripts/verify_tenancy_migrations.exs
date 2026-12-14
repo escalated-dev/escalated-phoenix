@@ -86,6 +86,7 @@ defmodule PhoenixTenancyMigrationProbe do
             "api_tokens",
             "role_user",
             "sso_message_ids",
+            "inbound_receipts",
             "ticket_reads",
             "customer_presence",
             "notifications",

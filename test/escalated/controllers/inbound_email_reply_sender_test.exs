@@ -123,6 +123,36 @@ defmodule Escalated.Controllers.InboundEmailReplySenderTest do
     end)
   end
 
+  test "a provider retry opens one ticket" do
+    mail =
+      message(%{
+        from_email: "guest@example.test",
+        subject: "Question",
+        message_id: "<repeat@mail.example.test>"
+      })
+
+    first = deliver("a", mail)
+    second = deliver("a", mail)
+    assert first["ticket_id"] == second["ticket_id"]
+    assert first["outcome"] == "created_new"
+    assert deliver("b", mail)["ticket_id"] != first["ticket_id"]
+
+    assert deliver("a", %{mail | from_email: "other@example.test"})["ticket_id"] !=
+             first["ticket_id"]
+
+    blank = %{mail | message_id: " "}
+    assert deliver("a", blank)["ticket_id"] != deliver("a", blank)["ticket_id"]
+  end
+
+  test "a provider retry returns the original reply" do
+    ticket = contact_ticket("a", "owner@example.com", "open")
+    mail = message(%{to_email: signed(ticket), message_id: "<reply@mail.example.test>"})
+    first = deliver("a", mail)
+    assert first["outcome"] == "replied_to_existing"
+    assert first["reply_id"] == deliver("a", mail)["reply_id"]
+    assert length(replies("a", ticket)) == 1
+  end
+
   defp with_status(ticket, "open"), do: ticket
 
   defp with_status(ticket, status) do
