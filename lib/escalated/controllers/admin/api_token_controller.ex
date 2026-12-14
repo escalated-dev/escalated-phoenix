@@ -85,6 +85,8 @@ defmodule Escalated.Controllers.Admin.ApiTokenController do
     %{
       id: token.id,
       name: token.name,
+      kind: token.kind,
+      extension_id: token.extension_id,
       user_name: owner && owner.name,
       user_email: owner && owner.email,
       abilities: token.abilities,

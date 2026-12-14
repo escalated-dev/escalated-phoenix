@@ -22,7 +22,7 @@ defmodule Escalated.Services.ApiTokenService do
   `kind` is nil for an ordinary token and `"mcp"` for one made on the
   "Connect an AI assistant" page (`Escalated.Mcp.Settings.token_kind/0`).
   """
-  def create(user_id, name, abilities, expires_at \\ nil, kind \\ nil) do
+  def create(user_id, name, abilities, expires_at \\ nil, kind \\ nil, extension_id \\ nil) do
     plain = :crypto.strong_rand_bytes(32) |> Base.encode16(case: :lower)
 
     %ApiToken{}
@@ -32,7 +32,8 @@ defmodule Escalated.Services.ApiTokenService do
       token: digest(plain),
       abilities: abilities,
       expires_at: expires_at && DateTime.truncate(expires_at, :second),
-      kind: kind
+      kind: kind,
+      extension_id: extension_id
     })
     |> repo().insert()
     |> case do

@@ -516,7 +516,25 @@ defmodule Escalated.Router do
 
         # API routes
         if unquote(opts[:api]) || Application.compile_env(:escalated, :api_enabled, false) do
+          scope "/agent", Escalated.Controllers.Agent, as: :agent do
+            pipe_through [
+              Escalated.Plugs.ExtensionConsent,
+              Escalated.Plugs.EnsureAgent,
+              Escalated.Plugs.RequireTwoFactor,
+              Escalated.Plugs.EnforceRoutePermissions
+            ]
+
+            get "/connect-extension", BrowserExtensionsController, :show
+            post "/connect-extension/approve", BrowserExtensionsController, :approve
+            post "/connect-extension/deny", BrowserExtensionsController, :deny
+            get "/browser-extensions", BrowserExtensionsController, :index
+            delete "/browser-extensions/:id", BrowserExtensionsController, :delete
+          end
+
           scope "/api/v1", Escalated.Controllers.Api, as: :api do
+            get "/meta", ExtensionAuthController, :meta
+            post "/auth/exchange", ExtensionAuthController, :exchange
+            post "/auth/revoke", ExtensionAuthController, :revoke
             post "/auth/login", AuthController, :login
             post "/auth/register", AuthController, :register
             post "/auth/logout", AuthController, :logout

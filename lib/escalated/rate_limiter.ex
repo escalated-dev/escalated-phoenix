@@ -40,6 +40,11 @@ defmodule Escalated.RateLimiter do
     GenServer.call(server, {:check, {bucket, key}, max_requests, window_ms})
   end
 
+  @doc "Checks a request and returns the remaining budget on success."
+  def check_with_remaining(bucket, key, max_requests, window_ms) do
+    GenServer.call(__MODULE__, {:budget, {bucket, key}, max_requests, window_ms})
+  end
+
   @impl true
   def init(opts) do
     state = %{
@@ -53,6 +58,17 @@ defmodule Escalated.RateLimiter do
   end
 
   @impl true
+  def handle_call({:budget, key, limit, window}, from, state) do
+    case handle_call({:check, key, limit, window}, from, state) do
+      {:reply, :allow, next} ->
+        count = :ets.lookup_element(next.table, key, 2)
+        {:reply, {:allow, limit - count}, next}
+
+      other ->
+        other
+    end
+  end
+
   def handle_call({:check, key, limit, window}, _from, state) do
     now = state.clock.()
 
