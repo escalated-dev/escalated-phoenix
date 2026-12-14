@@ -3,12 +3,12 @@ defmodule Escalated.Services.Email.Inbound.Delivery do
   alias Escalated.Schemas.InboundReceipt
 
   def once(message, route) do
-    case String.trim(message[:message_id] || "") do
+    case String.trim(Map.get(message, :message_id) || "") do
       "" ->
         route.()
 
       id ->
-        sender = String.downcase(String.trim(message[:from_email] || ""))
+        sender = String.downcase(String.trim(Map.get(message, :from_email) || ""))
         key = :crypto.hash(:sha256, [sender, 0, id]) |> Base.encode16(case: :lower)
         repo = Escalated.repo()
         repo.transaction(fn -> deliver(repo, key, route) end)
