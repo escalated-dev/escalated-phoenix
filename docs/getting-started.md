@@ -14,7 +14,7 @@ Add `escalated` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:escalated, "~> 0.3.0", hex: :escalated_phoenix}
+    {:escalated, "~> 0.3.1", hex: :escalated_phoenix}
   ]
 end
 ```

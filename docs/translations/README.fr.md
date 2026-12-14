@@ -145,7 +145,7 @@
 ## Démarrage rapide
 
 ```elixir
-{:escalated, "~> 0.3.0", hex: :escalated_phoenix}
+{:escalated, "~> 0.3.1", hex: :escalated_phoenix}
 ```
 
 ```bash
