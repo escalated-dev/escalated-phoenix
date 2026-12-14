@@ -74,7 +74,7 @@ defmodule Escalated.StaffContract do
 
     TestRepo.insert!(%Macro{
       name: "Raise priority",
-      actions: [%{"type" => "priority", "value" => "high"}]
+      actions: [%{"type" => "change_priority", "value" => "high"}]
     })
 
     TestRepo.insert!(%CannedResponse{title: "Greeting", body: "Hello!"})

@@ -100,9 +100,26 @@ defmodule Escalated.Controllers.Api.TicketController do
     rows = MacroService.list_for_agent(Escalated.repo(), actor(conn))
 
     data =
-      Enum.with_index(rows, fn m, i -> %{id: m.id, name: m.name, actions: m.actions, order: i} end)
+      Enum.with_index(rows, fn m, i ->
+        %{id: m.id, name: m.name, actions: Enum.map(m.actions, &staff_action/1), order: i}
+      end)
 
     json(conn, %{data: data})
+  end
+
+  @action_names %{
+    "set_priority" => "priority",
+    "change_priority" => "priority",
+    "set_status" => "status",
+    "change_status" => "status",
+    "add_note" => "note",
+    "add_reply" => "reply",
+    "insert_canned_reply" => "reply",
+    "add_tag" => "tags"
+  }
+
+  defp staff_action(%{"type" => type} = action) do
+    Map.put(action, "type", Map.get(@action_names, type, type))
   end
 
   defp actor(conn), do: Escalated.TicketAccess.user_id(conn.assigns.current_user)
