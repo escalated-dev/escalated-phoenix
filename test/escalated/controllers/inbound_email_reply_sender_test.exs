@@ -94,6 +94,21 @@ defmodule Escalated.Controllers.InboundEmailReplySenderTest do
     )
   end
 
+  test "replays a structured provider delivery without creating another ticket" do
+    {:ok, mail} =
+      Escalated.Services.Email.Inbound.PostmarkParser.parse(%{
+        "From" => "customer@example.org",
+        "To" => "help@example.org",
+        "Subject" => "Help with delivery",
+        "TextBody" => "Hello",
+        "MessageID" => "structured-id"
+      })
+
+    first = deliver("a", mail)
+    assert first["ticket_id"]
+    assert deliver("a", mail)["ticket_id"] == first["ticket_id"]
+  end
+
   defp signed(ticket), do: MessageIdUtil.build_reply_to(ticket.id, @secret, @domain)
 
   defp user_ticket(user, status \\ "open") do
