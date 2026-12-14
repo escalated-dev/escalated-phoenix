@@ -50,7 +50,12 @@ defmodule Escalated.Controllers.Api.ExtensionAuthController do
   def meta(conn, _) do
     enabled = ApiAuthenticate.tokens_enabled?()
     base = Settings.origin(conn) <> TicketDesk.prefix() <> "/agent/"
-    features = if enabled, do: ["auth.exchange", "auth.revoke"], else: []
+
+    ticket_features =
+      ~w(tickets.create tickets.macro macros canned_responses tickets.updated_since tickets.open_filter tickets.last_customer_reply_at)
+
+    features =
+      if enabled, do: ["auth.exchange", "auth.revoke" | ticket_features], else: ticket_features
 
     info = %{
       api_version: "1.0",
@@ -64,6 +69,29 @@ defmodule Escalated.Controllers.Api.ExtensionAuthController do
       do:
         json(conn, Map.put(info, :backend_version, to_string(Application.spec(:escalated, :vsn)))),
       else: json(conn, info)
+  end
+
+  def validate_bearer(conn) do
+    conn = limit(conn, [])
+
+    if conn.halted do
+      conn
+    else
+      with %ApiToken{} = token <- current(conn),
+           %{} = user <- staff(token.user_id) do
+        json(conn, %{
+          valid: true,
+          user: Escalated.Rendering.UserDirectory.person(user),
+          abilities: token.abilities,
+          is_agent: true,
+          is_admin: Escalated.Permissions.admin?(user),
+          token_name: token.name,
+          expires_at: token.expires_at
+        })
+      else
+        _ -> conn |> put_status(401) |> json(%{message: "Unauthenticated."})
+      end
+    end
   end
 
   def revoke(conn, _) do

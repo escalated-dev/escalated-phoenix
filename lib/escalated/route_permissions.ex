@@ -101,6 +101,11 @@ defmodule Escalated.RoutePermissions do
       Api.McpController => %{*: []},
       Agent.MacroController => %{index: ["macro.view"], apply: ["macro.view", "ticket.edit"]},
       Api.TicketController => %{
+        agents: view,
+        macros: ["macro.view"],
+        canned: view,
+        apply_macro: ["macro.view", "ticket.edit"],
+        delete: ["ticket.delete"],
         index: view,
         show: view,
         create: ["ticket.create"],
@@ -249,11 +254,19 @@ defmodule Escalated.RoutePermissions do
     slugs ++ extra ++ closing
   end
 
+  defp add_body_checks(["reply.create"] = slugs, Api.TicketController, params) do
+    if internal?(params), do: ["reply.create_internal"], else: slugs
+  end
+
   defp add_body_checks(slugs, _controller, params) do
     if Map.has_key?(params, "status") and "ticket.edit" in slugs,
       do: slugs ++ closing(params["status"]),
       else: slugs
   end
+
+  @doc false
+  def internal?(params),
+    do: Enum.any?(~w(is_internal is_internal_note), &(params[&1] in [true, "true", "1", 1]))
 
   defp closing(status) when is_binary(status) and status in @closing_statuses,
     do: ["ticket.close"]

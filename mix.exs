@@ -62,6 +62,7 @@ defmodule Escalated.MixProject do
       # and drop the vendored .po files.
 
       # Dev/test
+      {:bandit, "~> 1.8", only: :test},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.31", only: :dev, runtime: false},
       # All three only in :test. The suite runs on whichever ESCALATED_TEST_ADAPTER
