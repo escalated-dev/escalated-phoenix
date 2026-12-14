@@ -1,8 +1,8 @@
 defmodule Escalated.Plugs.ExtensionConsent do
   @moduledoc false
   import Plug.Conn
-  alias Escalated.Plugs.ApiAuthenticate
   alias Escalated.Mcp.Settings
+  alias Escalated.Plugs.ApiAuthenticate
 
   def init(opts), do: opts
 

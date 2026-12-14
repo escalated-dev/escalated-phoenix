@@ -84,6 +84,7 @@ defmodule PhoenixTenancyMigrationProbe do
             "import_jobs",
             "import_source_maps",
             "api_tokens",
+            "extension_codes",
             "role_user",
             "sso_message_ids",
             "inbound_receipts",
