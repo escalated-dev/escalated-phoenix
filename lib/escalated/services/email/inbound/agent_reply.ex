@@ -66,22 +66,12 @@ defmodule Escalated.Services.Email.Inbound.AgentReply do
   @doc "Rejection reasons that never send the agent a notice."
   def silent_rejections, do: @silent_rejections
 
-  @doc """
-  The agent Reply-To a message was sent to, if any. Only looked for while
-  agent replies are on and an inbound secret is set; otherwise such a
-  message takes the requester path, as before. The shape is enough to claim
-  the message: whether its MAC is valid is decided in `process/5`, so a
-  forged address is rejected rather than opening a ticket.
-  """
+  @doc "Reserve old agent addresses even after the host turns off replies."
   @spec address(map(), map()) :: String.t() | nil
-  def address(message, options) do
-    agent_replies = Map.get(options, :agent_replies) || %{}
-
-    if secret(options) != "" and Map.get(agent_replies, :enabled) == true do
-      message
-      |> Message.recipient_addresses()
-      |> Enum.find(&MessageIdUtil.agent_reply_to?/1)
-    end
+  def address(message, _options) do
+    message
+    |> Message.recipient_addresses()
+    |> Enum.find(&MessageIdUtil.agent_reply_to?/1)
   end
 
   @doc "Post the reply, or reject it. See the module doc for the checks."
@@ -99,7 +89,7 @@ defmodule Escalated.Services.Email.Inbound.AgentReply do
     settings = Map.get(options, :agent_replies) || %{}
     {body, note?} = body(message)
 
-    with {:ok, ticket_id, user_id} <- verify(address, secret(options)),
+    with {:ok, ticket_id, user_id} <- verify(address, secret(options), settings),
          {:ok, user} <- find_user(lookup, user_id, ticket_id),
          {:ok, ticket} <- find_ticket(lookup, ticket_id, user),
          :ok <- check(sender_matches?(message, user), "sender_mismatch", user, ticket),
@@ -116,12 +106,14 @@ defmodule Escalated.Services.Email.Inbound.AgentReply do
 
   # ---------- checks ----------
 
-  defp verify(address, secret) do
+  defp verify(address, secret, %{enabled: true}) do
     case MessageIdUtil.verify_agent_reply_to(address, secret) do
       {ticket_id, user_id} -> {:ok, ticket_id, user_id}
       nil -> {:reject, "invalid_address", nil, nil, nil}
     end
   end
+
+  defp verify(_, _, _), do: {:reject, "invalid_address", nil, nil, nil}
 
   defp find_user(lookup, user_id, ticket_id) do
     user =

@@ -543,14 +543,14 @@ defmodule Escalated.Controllers.AgentEmailReplyTest do
     assert notices(mails()) == []
   end
 
-  test "takes today's path for an agent address while the feature is off", ctx do
+  test "reserves agent addresses while the feature is off", ctx do
     put_agent_replies(enabled: false)
 
     body = deliver(agent_email(agent_address(ctx.ticket, ctx.agent)))
 
-    # Exactly as before this feature: an unrecognised address opens a ticket.
-    assert body["status"] == "created"
-    assert ticket_count() == 2
+    assert body["status"] == "rejected"
+    assert body["reason"] == "invalid_address"
+    assert ticket_count() == 1
     assert replies(ctx.ticket) == []
   end
 
