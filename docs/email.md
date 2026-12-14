@@ -1,5 +1,29 @@
 # Email
 
+## Poll IMAP
+
+Schedule one job per dedicated mailbox in the correct tenant context.
+Use an implicit TLS server supporting UID SEARCH with ESEARCH. Keep the
+credentials in the host secret store. Disable protocol debug logging in
+production since it can include message data.
+
+```elixir
+Escalated.Services.Email.Inbound.Imap.poll(
+  host: "imap.example.org", port: 993, mailbox: "INBOX", limit: 25,
+  username: System.fetch_env!("MAILBOX_USER"),
+  password: System.fetch_env!("MAILBOX_PASSWORD"),
+  save_attachments: &MyApp.InboundFiles.save/2
+)
+```
+
+The poller peeks at 1 to 100 unread messages of up to 10 MiB each.
+It uses the webhook routing and receipt logic. Configure the same signing
+secret and trusted sender authentication settings. The attachment callback
+receives the message and routing result. Validate files and store them
+idempotently by message ID and part index, returning `:ok` on success.
+Failures, including a missing callback for a delivery with files, leave
+the message unread. Review persistent failures and oversized mail separately.
+
 ## Notification emails
 
 Nothing is emailed until you name a mailer:
