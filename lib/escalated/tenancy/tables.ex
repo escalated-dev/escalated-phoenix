@@ -356,6 +356,13 @@ defmodule Escalated.Tenancy.Tables do
       unique_keys: [[:key]]
     },
     %{
+      name: "extension_codes",
+      schema: Escalated.Schemas.ExtensionCode,
+      local_refs: %{issued_token_id: {"api_tokens", :id}},
+      host_refs: [:user_id],
+      unique_keys: [[:digest]]
+    },
+    %{
       name: "inbound_receipts",
       schema: Escalated.Schemas.InboundReceipt,
       local_refs: %{},

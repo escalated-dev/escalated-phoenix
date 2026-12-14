@@ -26,6 +26,7 @@ defmodule Escalated.Schemas.ApiToken do
     # nil for tokens an admin issues; "mcp" for those an agent makes on the
     # "Connect an AI assistant" page, which work only on the MCP endpoint.
     field :kind, :string
+    field :extension_id, :string
 
     timestamps(type: :utc_datetime)
   end
@@ -38,7 +39,7 @@ defmodule Escalated.Schemas.ApiToken do
   @doc false
   def changeset(token, attrs) do
     token
-    |> cast(attrs, [:user_id, :name, :token, :abilities, :expires_at, :kind])
+    |> cast(attrs, [:user_id, :name, :token, :abilities, :expires_at, :kind, :extension_id])
     |> validate_length(:kind, max: 32)
     |> validate_required([:user_id, :name, :token, :abilities])
     |> update_changeset(%{})

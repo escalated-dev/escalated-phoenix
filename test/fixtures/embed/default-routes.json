@@ -5899,22 +5899,6 @@
       "verb": "POST"
     },
     {
-      "action": ":rewrite",
-      "controller": "Escalated.Controllers.Agent.AiAssistController",
-      "helper": "escalated_agent_ai_assist",
-      "path": "/support/agent/ai/rewrite",
-      "pipe_through": [
-        ":browser",
-        "Escalated.Plugs.InertiaErrorPage",
-        "Escalated.Plugs.ResolveTenant",
-        "Escalated.Plugs.TicketVisibility",
-        "Escalated.Plugs.EnsureAgent",
-        "Escalated.Plugs.RequireTwoFactor",
-        "Escalated.Plugs.EnforceRoutePermissions"
-      ],
-      "verb": "POST"
-    },
-    {
       "action": ":index",
       "controller": "Escalated.Controllers.Agent.McpConnectionController",
       "helper": "escalated_agent_mcp_connection",
@@ -5956,6 +5940,56 @@
         "Escalated.Plugs.InertiaErrorPage",
         "Escalated.Plugs.ResolveTenant",
         "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "DELETE"
+    },
+    {
+      "action": ":rewrite",
+      "controller": "Escalated.Controllers.Agent.AiAssistController",
+      "helper": "escalated_agent_ai_assist",
+      "path": "/support/agent/ai/rewrite",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":index",
+      "controller": "Escalated.Controllers.Agent.BrowserExtensionsController",
+      "helper": "escalated_agent_browser_extensions",
+      "path": "/support/agent/browser-extensions",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ExtensionConsent",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":delete",
+      "controller": "Escalated.Controllers.Agent.BrowserExtensionsController",
+      "helper": "escalated_agent_browser_extensions",
+      "path": "/support/agent/browser-extensions/:id",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ExtensionConsent",
         "Escalated.Plugs.EnsureAgent",
         "Escalated.Plugs.RequireTwoFactor",
         "Escalated.Plugs.EnforceRoutePermissions"
@@ -6084,6 +6118,57 @@
         "Escalated.Plugs.InertiaErrorPage",
         "Escalated.Plugs.ResolveTenant",
         "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":show",
+      "controller": "Escalated.Controllers.Agent.BrowserExtensionsController",
+      "helper": "escalated_agent_browser_extensions",
+      "path": "/support/agent/connect-extension",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ExtensionConsent",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "GET"
+    },
+    {
+      "action": ":approve",
+      "controller": "Escalated.Controllers.Agent.BrowserExtensionsController",
+      "helper": "escalated_agent_browser_extensions",
+      "path": "/support/agent/connect-extension/approve",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ExtensionConsent",
+        "Escalated.Plugs.EnsureAgent",
+        "Escalated.Plugs.RequireTwoFactor",
+        "Escalated.Plugs.EnforceRoutePermissions"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":deny",
+      "controller": "Escalated.Controllers.Agent.BrowserExtensionsController",
+      "helper": "escalated_agent_browser_extensions",
+      "path": "/support/agent/connect-extension/deny",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility",
+        "Escalated.Plugs.ExtensionConsent",
         "Escalated.Plugs.EnsureAgent",
         "Escalated.Plugs.RequireTwoFactor",
         "Escalated.Plugs.EnforceRoutePermissions"
@@ -6715,6 +6800,19 @@
       "verb": "POST"
     },
     {
+      "action": ":exchange",
+      "controller": "Escalated.Controllers.Api.ExtensionAuthController",
+      "helper": "escalated_api_extension_auth",
+      "path": "/support/api/v1/auth/exchange",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility"
+      ],
+      "verb": "POST"
+    },
+    {
       "action": ":login",
       "controller": "Escalated.Controllers.Api.AuthController",
       "helper": "escalated_api_auth",
@@ -6784,6 +6882,19 @@
       "controller": "Escalated.Controllers.Api.AuthController",
       "helper": "escalated_api_auth",
       "path": "/support/api/v1/auth/register",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility"
+      ],
+      "verb": "POST"
+    },
+    {
+      "action": ":revoke",
+      "controller": "Escalated.Controllers.Api.ExtensionAuthController",
+      "helper": "escalated_api_extension_auth",
+      "path": "/support/api/v1/auth/revoke",
       "pipe_through": [
         ":browser",
         "Escalated.Plugs.InertiaErrorPage",
@@ -6976,6 +7087,19 @@
         "Escalated.Plugs.EnforceRoutePermissions"
       ],
       "verb": "POST"
+    },
+    {
+      "action": ":meta",
+      "controller": "Escalated.Controllers.Api.ExtensionAuthController",
+      "helper": "escalated_api_extension_auth",
+      "path": "/support/api/v1/meta",
+      "pipe_through": [
+        ":browser",
+        "Escalated.Plugs.InertiaErrorPage",
+        "Escalated.Plugs.ResolveTenant",
+        "Escalated.Plugs.TicketVisibility"
+      ],
+      "verb": "GET"
     },
     {
       "action": ":lookup",

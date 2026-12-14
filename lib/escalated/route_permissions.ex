@@ -95,6 +95,7 @@ defmodule Escalated.RoutePermissions do
       Agent.CannedResponseController => %{index: view},
       # Connect an AI assistant: the agent's own MCP tokens, no permission
       # beyond the agent gate (docs/mcp.md).
+      Agent.BrowserExtensionsController => %{*: []},
       Agent.McpConnectionController => %{*: []},
       # The MCP endpoint: each tool checks the permission it needs.
       Api.McpController => %{*: []},
