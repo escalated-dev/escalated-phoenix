@@ -101,13 +101,7 @@ defmodule Escalated.Controllers.InboundEmailController do
     # pass it straight through for the parser to map.
     case parser.parse(params) do
       {:ok, message} ->
-        lookup = default_lookup()
-        writer = default_writer()
-        options = Map.put(InboundEmailSettings.current(), :inbound_secret, inbound_secret())
-
-        route = fn -> Service.process(message, lookup, writer, options) end
-
-        case Delivery.once(message, route) do
+        case process_message(message) do
           {:ok, result} ->
             json(conn, %{
               "status" => status_string(result.outcome),
@@ -129,6 +123,15 @@ defmodule Escalated.Controllers.InboundEmailController do
         |> put_status(400)
         |> json(%{error: "invalid payload"})
     end
+  end
+
+  @doc false
+  def process_message(message) do
+    options = Map.put(InboundEmailSettings.current(), :inbound_secret, inbound_secret())
+
+    Delivery.once(message, fn ->
+      Service.process(message, default_lookup(), default_writer(), options)
+    end)
   end
 
   defp status_string(:replied_to_existing), do: "matched"
