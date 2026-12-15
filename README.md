@@ -148,7 +148,7 @@
 The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
 
 ```elixir
-{:escalated, "~> 0.3.0", hex: :escalated_phoenix}
+{:escalated, "~> 0.3.1", hex: :escalated_phoenix}
 ```
 
 ```bash
