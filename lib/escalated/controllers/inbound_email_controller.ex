@@ -118,6 +118,11 @@ defmodule Escalated.Controllers.InboundEmailController do
             |> json(%{error: "processing failed"})
         end
 
+      {:error, :ses_storage} ->
+        conn
+        |> put_status(500)
+        |> json(%{error: "stored message unavailable"})
+
       {:error, _reason} ->
         conn
         |> put_status(400)
