@@ -81,6 +81,21 @@ defmodule Escalated.NotificationsTest do
   end
 
   describe "new ticket" do
+    test "a live ticket opening emails nobody", %{customer: customer, agent: agent} do
+      {:ok, _} =
+        TicketService.create(%{
+          subject: "Live chat",
+          description: "Hello",
+          requester_id: customer.id,
+          requester_type: "user",
+          assigned_to: agent.id,
+          channel: "chat",
+          status: "live"
+        })
+
+      assert mails() == []
+    end
+
     test "the requester gets the thread anchor, with a signed Reply-To", %{customer: customer} do
       conn =
         visit(:post, "/support/tickets", user(customer), %{
@@ -231,6 +246,30 @@ defmodule Escalated.NotificationsTest do
 
       replies = Enum.filter(mails(), &String.starts_with?(&1.subject, "Re: "))
       assert Enum.sort(Enum.map(replies, & &1.to)) == ["ali@example.com", "cara@example.com"]
+    end
+
+    test "ordinary ticket routes also keep live chat replies out of email", %{
+      customer: customer,
+      agent: agent
+    } do
+      ticket = ticket!(customer, assigned_to: agent.id, status: "live", channel: "chat")
+
+      respond = fn ->
+        visit(:post, "/support/agent/tickets/#{ticket.reference}/reply", user(agent), %{
+          "body" => "Following up"
+        })
+      end
+
+      assert respond.().status == 302
+      assert mails() == []
+
+      ticket
+      |> Ecto.Changeset.change(status: "open", chat_ended_at: DateTime.utc_now(:second))
+      |> Escalated.repo().update!()
+
+      assert respond.().status == 302
+      assert [mail] = mails()
+      assert mail.to == "cara@example.com"
     end
 
     test "a live chat message emails nobody", %{customer: customer, agent: agent} do

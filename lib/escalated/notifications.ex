@@ -70,7 +70,7 @@ defmodule Escalated.Notifications do
         :ok
 
       delivery ->
-        if email_channel?() do
+        if email_channel?() and not active_chat_message?(event, context) do
           event
           |> messages(context)
           |> Enum.each(&deliver(delivery, &1))
@@ -110,6 +110,12 @@ defmodule Escalated.Notifications do
   end
 
   # --- Who gets what ---
+
+  defp active_chat_message?(event, %{ticket: %Ticket{} = ticket})
+       when event in ["ticket.created", "reply.created"],
+       do: Ticket.chat_active?(ticket)
+
+  defp active_chat_message?(_, _), do: false
 
   defp messages("ticket.created", %{ticket: %Ticket{} = ticket}) do
     subject = "[#{ticket.reference}] New Ticket: #{ticket.subject}"
