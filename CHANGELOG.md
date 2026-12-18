@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Suppress opening and reply emails for active chats, including replies through ordinary ticket routes. Follow-up messages resume email after the session ends.
+- Require mail 0.5.3 or later in the 0.5 series for the email header fix.
+
 ## [0.3.1] - 2026-12-14
 
 ### Added
