@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](docs/agent-email-replies.md#ses-mail-stored-in-s3).
+
 ### Fixed
 
 - Suppress opening and reply emails for active chats, including replies through ordinary ticket routes. Follow-up messages resume email after the session ends.

@@ -37,6 +37,7 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
   @behaviour Escalated.Services.Email.Inbound.Parser
 
   alias Escalated.Services.Email.Inbound.Message
+  alias Escalated.Services.Email.Inbound.SESStorage
   alias Escalated.Services.Email.SenderAuthentication
 
   @impl true
@@ -77,7 +78,9 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
     with message_json when is_binary(message_json) and message_json != "" <-
            Map.get(envelope, "Message", ""),
          {:ok, notification} <- Jason.decode(message_json) do
-      build_message(notification)
+      with {:ok, stored} <- stored_content(notification) do
+        build_message(notification, stored)
+      end
     else
       "" -> {:error, :missing_message}
       nil -> {:error, :missing_message}
@@ -85,7 +88,11 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
     end
   end
 
-  defp build_message(notification) do
+  defp stored_content(%{"content" => data}) when is_binary(data) and data != "", do: {:ok, nil}
+  defp stored_content(%{"receipt" => %{"action" => action}}), do: SESStorage.read(action)
+  defp stored_content(_), do: {:ok, nil}
+
+  defp build_message(notification, stored) do
     mail = Map.get(notification, "mail") || %{}
     common = Map.get(mail, "commonHeaders") || %{}
 
@@ -104,7 +111,8 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
     references =
       blank_to_nil(Map.get(common, "references")) || Map.get(headers, "References")
 
-    {body_text, body_html} = extract_body(Map.get(notification, "content"))
+    {body_text, body_html} =
+      if stored, do: extract_raw(stored), else: extract_body(Map.get(notification, "content"))
 
     {:ok,
      %Message{
@@ -198,8 +206,14 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
   defp extract_body(""), do: {nil, nil}
 
   defp extract_body(content_b64) when is_binary(content_b64) do
-    with {:ok, raw} <- Base.decode64(content_b64, ignore: :whitespace),
-         {:ok, headers, body} <- split_headers(raw) do
+    case Base.decode64(content_b64, ignore: :whitespace) do
+      {:ok, raw} -> extract_raw(raw)
+      :error -> {nil, nil}
+    end
+  end
+
+  defp extract_raw(raw) do
+    with {:ok, headers, body} <- split_headers(raw) do
       content_type = Map.get(headers, "content-type", "text/plain")
       transfer_enc = Map.get(headers, "content-transfer-encoding", "7bit")
 
