@@ -147,7 +147,7 @@
 ## 快速开始
 
 ```elixir
-{:escalated, "~> 0.3.1", hex: :escalated_phoenix}
+{:escalated, "~> 0.3.2", hex: :escalated_phoenix}
 ```
 
 ```bash

@@ -7,14 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-19
+
 ### Added
 
-- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](docs/agent-email-replies.md#ses-mail-stored-in-s3).
+- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](https://github.com/escalated-dev/escalated-phoenix/blob/v0.3.2/docs/agent-email-replies.md#ses-mail-stored-in-s3).
 
 ### Fixed
 
 - Suppress opening and reply emails for active chats, including replies through ordinary ticket routes. Follow-up messages resume email after the session ends.
 - Require mail 0.5.3 or later in the 0.5 series for the email header fix.
+
+### Requirements
+
+- Use Elixir 1.18 or later.
+
+### Upgrading
+
+- This patch adds no database migrations.
+- Use `@escalated-dev/escalated` 0.12.14 or later for shared pages.
+- Verify SNS signatures at the relay before forwarding the inbound secret. Mentions require staff ticket visibility, internal note text stays out of mail, and MCP tokens cannot download attachments. MCP checks the owner's current staff access.
+- Phoenix keeps its existing notification configuration. The `notify_agents_by_email` and `notify_requesters_by_email` frontend switches apply to ports exposing them. The workflow `send_notification` email-delivery change applies to Laravel.
+- S3 retrieval stays off unless you configure a bucket. Allow the reader to access only the mail prefix.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Each has its own admin setting.
 
 ## [0.3.1] - 2026-12-14
 
