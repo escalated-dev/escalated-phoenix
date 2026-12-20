@@ -77,4 +77,14 @@ Whether a requester's reply reopens a resolved or closed ticket follows `reopen_
 
 Unmatched messages with real content create a new ticket; SNS subscription confirmations and empty body+subject messages are skipped.
 
+### Attachments
+
+Files sent inline (Postmark `Content`, and the raw MIME of SES mail, whether in the notification or read from S3) go to a callback you provide, as the IMAP poller's `save_attachments` does:
+
+```elixir
+config :escalated, save_inbound_attachments: &MyApp.InboundFiles.save/2
+```
+
+It receives the message, with only its inline files in `attachments`, and the routing result (`ticket_id`, `reply_id`, `outcome`). It runs inside the delivery after the ticket or reply is written. Return `:ok`. Anything else answers HTTP 500, and for mail with a Message-ID the ticket or reply is rolled back, so the provider's retry starts clean. Validate the files and store them idempotently by message ID and part index. SES attachments follow the IMAP limits: at most 100 MIME parts and 10 MiB of files per message. Without a callback, inline files are dropped and a warning is logged. Provider-hosted files (Mailgun) are returned in `pending_attachment_downloads` for `Escalated.Services.Email.Inbound.AttachmentDownloader`.
+
 See the [inbound email docs](https://docs.escalated.dev/inbound-email) for provider setup, the response shape, and a ready-to-paste curl test recipe.

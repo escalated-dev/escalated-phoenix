@@ -73,11 +73,59 @@ defmodule Escalated.Services.Email.Inbound.SESStorageTest do
     assert {:error, :ses_storage} = parse(action)
   end
 
-  defp stream(status) do
+  @mixed "From: alice@example.com\r\nTo: support@example.com\r\nSubject: Invoice\r\n" <>
+           "Content-Type: multipart/mixed; boundary=mix\r\n\r\n" <>
+           "--mix\r\nContent-Type: text/plain\r\n\r\nSee the attached file\r\n" <>
+           "--mix\r\nContent-Type: application/pdf; name=invoice.pdf\r\n" <>
+           "Content-Disposition: attachment; filename=invoice.pdf\r\n" <>
+           "Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n--mix--\r\n"
+
+  test "returns the attachments of a stored message" do
+    settings = %{
+      "ESCALATED_SES_S3_REGION" => "us-east-1",
+      "ESCALATED_SES_S3_KEY" => "testkey",
+      "ESCALATED_SES_S3_SECRET" => "testsecret"
+    }
+
+    previous = Map.new(settings, fn {k, _} -> {k, System.get_env(k)} end)
+    old_stream = Application.fetch_env(:escalated, :ses_s3_stream)
+
+    on_exit(fn ->
+      Enum.each(previous, fn {k, v} ->
+        if v, do: System.put_env(k, v), else: System.delete_env(k)
+      end)
+
+      case old_stream do
+        :error -> Application.delete_env(:escalated, :ses_s3_stream)
+        {:ok, fun} -> Application.put_env(:escalated, :ses_s3_stream, fun)
+      end
+    end)
+
+    System.put_env(settings)
+    action = %{"type" => "S3", "bucketName" => "mail.example.org", "objectKey" => "mail/a +b"}
+    stream(200, @mixed)
+
+    assert {:ok, message} = parse(action)
+    assert String.trim(message.body_text) == "See the attached file"
+    assert [file] = message.attachments
+    assert file.name == "invoice.pdf"
+    assert file.content == "%PDF-1.4"
+    assert file.content_type == "application/pdf"
+    assert file.size_bytes == 8
+  end
+
+  test "returns the attachments of inline content" do
+    action = %{"type" => "S3", "bucketName" => "mail.example.org"}
+
+    assert {:ok, %{attachments: [%{name: "invoice.pdf", content: "%PDF-1.4"}]}} =
+             parse(action, %{"content" => Base.encode64(@mixed)})
+  end
+
+  defp stream(status, data \\ "Content-Type: text/plain\r\n\r\nHello") do
     Application.put_env(:escalated, :ses_s3_stream, fn req, _, init, callback, _ ->
       assert req.host == "s3.us-east-1.amazonaws.com"
       assert req.path == "/mail.example.org/mail/a%20%2Bb"
-      events = [status: status, headers: [], data: "Content-Type: text/plain\r\n\r\nHello"]
+      events = [status: status, headers: [], data: data]
       {:ok, Enum.reduce_while(events, init, callback)}
     end)
   end
