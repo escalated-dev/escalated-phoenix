@@ -146,13 +146,16 @@ defmodule Escalated.Controllers.Api.TicketController do
     macros = MacroService.list_for_agent(Escalated.repo(), actor(conn))
 
     with ticket when not is_nil(ticket) <- TicketService.find(reference),
-         %{} = macro <- Enum.find(macros, &(to_string(&1.id) == to_string(id))) || :invalid,
+         true <- (is_integer(id) or String.match?(id, ~r/\A\d+\z/)) || :invalid,
+         # Unknown, or neither shared nor the caller's: the same 404 either way.
+         %{} = macro <- Enum.find(macros, &(to_string(&1.id) == to_string(id))) || :not_found,
          true <- allowed?(ticket, macro, conn.assigns.current_user) do
       MacroService.apply(Escalated.repo(), macro, ticket, actor(conn))
-      json(conn, %{message: "Applied #{macro.name}."})
+      json(conn, %{message: ~s(Macro "#{macro.name}" applied.)})
     else
       nil -> missing(conn)
       :invalid -> invalid(conn, "macro_id")
+      :not_found -> conn |> put_status(404) |> json(%{message: "Macro not found."})
       false -> forbidden(conn)
     end
   end
