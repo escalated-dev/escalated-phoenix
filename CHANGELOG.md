@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Read attachments from SES mail, both inline `content` and messages read from S3. Only the text and HTML bodies were read before. Inline webhook attachments (SES and Postmark) now go to a new `:save_inbound_attachments` callback, as IMAP's `:save_attachments` does. Without the callback they are dropped as before, and a warning is logged. See [inbound attachments](docs/email.md#attachments).
+
 ## [0.3.2] - 2026-12-19
 
 ### Added
