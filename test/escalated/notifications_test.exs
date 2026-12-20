@@ -96,6 +96,38 @@ defmodule Escalated.NotificationsTest do
       assert mails() == []
     end
 
+    test "an abandoned chat sends the held-back new-ticket email once", %{customer: customer} do
+      {:ok, ticket} =
+        TicketService.create(%{
+          subject: "Live chat",
+          description: "Anyone there?",
+          requester_id: customer.id,
+          requester_type: "user",
+          channel: "chat",
+          status: "live"
+        })
+
+      assert mails() == []
+
+      long_ago = DateTime.add(DateTime.utc_now(:second), -3600, :second)
+
+      %Escalated.Schemas.ChatSession{}
+      |> Escalated.Schemas.ChatSession.changeset(%{ticket_id: ticket.id, status: "waiting"})
+      |> Escalated.repo().insert!()
+      |> Ecto.Changeset.change(inserted_at: long_ago)
+      |> Escalated.repo().update!()
+
+      assert Escalated.Services.ChatSessionService.mark_abandoned_sessions() == 1
+      assert Escalated.repo().get!(Ticket, ticket.id).status == "open"
+
+      assert [mail] = mails()
+      assert mail.to == "cara@example.com"
+      assert mail.subject == "[#{ticket.reference}] New Ticket: Live chat"
+
+      assert Escalated.Services.ChatSessionService.mark_abandoned_sessions() == 0
+      assert mails() == []
+    end
+
     test "the requester gets the thread anchor, with a signed Reply-To", %{customer: customer} do
       conn =
         visit(:post, "/support/tickets", user(customer), %{

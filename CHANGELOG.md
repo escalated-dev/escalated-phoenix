@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Send the new-ticket email when an unanswered chat is marked abandoned and becomes an open ticket. It was held back while the chat was live and never sent.
+
 ## [0.3.2] - 2026-12-19
 
 ### Added
