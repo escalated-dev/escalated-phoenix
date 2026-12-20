@@ -14,7 +14,9 @@ Add `escalated` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:escalated, "~> 0.3.2", hex: :escalated_phoenix}
+    # Not on Hex yet: install the v0.3.2 release tag from GitHub.
+    # Once it is published: {:escalated, "~> 0.3.2", hex: :escalated_phoenix}
+    {:escalated, github: "escalated-dev/escalated-phoenix", tag: "v0.3.2"}
   ]
 end
 ```

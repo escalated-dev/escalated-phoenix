@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The README and getting started guide install the package from its GitHub release tag, because it is not published on Hex yet. The Hex line is kept as a comment for later.
+
 ### Fixed
 
 - Send the new-ticket email when an unanswered chat is marked abandoned and becomes an open ticket. It was held back while the chat was live and never sent.
