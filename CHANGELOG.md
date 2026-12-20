@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Send the new-ticket email when an unanswered chat is marked abandoned and becomes an open ticket. It was held back while the chat was live and never sent.
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
 
 ## [0.3.2] - 2026-12-19

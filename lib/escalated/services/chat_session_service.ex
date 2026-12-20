@@ -6,7 +6,7 @@ defmodule Escalated.Services.ChatSessionService do
   ending sessions, and cleaning up idle/abandoned ones.
   """
 
-  alias Escalated.Broadcasting
+  alias Escalated.{Broadcasting, Notifications}
   alias Escalated.Schemas.{ChatSession, Reply, Ticket}
   alias Escalated.Services.{ChatRoutingService, GuestAccess, TicketService}
   import Ecto.Query
@@ -417,6 +417,9 @@ defmodule Escalated.Services.ChatSessionService do
 
   @doc """
   Marks sessions as abandoned if they've been waiting too long without an agent.
+
+  The chat's ticket becomes an open ticket, and its requester (and assignee,
+  if any) get the new-ticket email that was held back while the chat was live.
   """
   def mark_abandoned_sessions(wait_minutes \\ 10) do
     repo = Escalated.repo()
@@ -433,9 +436,14 @@ defmodule Escalated.Services.ChatSessionService do
              |> repo.update() do
         ticket = repo.get!(Ticket, session.ticket_id)
 
-        ticket
-        |> Ticket.changeset(%{status: "open", chat_ended_at: now})
-        |> repo.update()
+        case ticket
+             |> Ticket.changeset(%{status: "open", chat_ended_at: now})
+             |> repo.update() do
+          # The opening email was muted while the chat was live. Nobody
+          # answered, so the ticket now continues by email: send it once.
+          {:ok, opened} -> Notifications.notify("ticket.created", %{ticket: opened})
+          _ -> :ok
+        end
 
         Broadcasting.broadcast_chat_event("chat:session_abandoned", %{
           session_id: session.id,
