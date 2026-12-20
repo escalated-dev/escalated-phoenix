@@ -368,6 +368,45 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
     assert repo().aggregate(Escalated.Schemas.Reply, :count) == 0
   end
 
+  test "the staff macro route answers as staff API contract v1 says", %{ticket: ticket} do
+    Application.put_env(:escalated, :api_tokens_enabled, true)
+    agent = staff!(:agent)
+    other = staff!(:other)
+    {:ok, %{plain_text_token: plain}} = ApiTokenService.create(agent.id, "CI", ["agent"], nil)
+    path = "/support/api/v1/tickets/#{ticket.reference}/macro"
+
+    shared =
+      repo().insert!(%Escalated.Schemas.Macro{
+        name: "Raise priority",
+        actions: [%{"type" => "priority", "value" => "high"}]
+      })
+
+    hidden =
+      repo().insert!(%Escalated.Schemas.Macro{
+        name: "Private",
+        is_shared: false,
+        created_by: other.id,
+        actions: [%{"type" => "priority", "value" => "urgent"}]
+      })
+
+    cases = [
+      {%{"macro_id" => hidden.id}, 404},
+      {%{"macro_id" => 2_147_483_000}, 404},
+      {%{}, 422},
+      {%{"macro_id" => "abc"}, 422},
+      {%{"macro_id" => 1.5}, 422}
+    ]
+
+    for {body, status} <- cases do
+      assert api(:post, path, plain, body).status == status, inspect(body)
+    end
+
+    conn = api(:post, path, plain, %{"macro_id" => shared.id})
+    assert conn.status == 200
+    assert Jason.decode!(conn.resp_body) == %{"message" => ~s(Macro "Raise priority" applied.)}
+    assert to_string(repo().get!(Ticket, ticket.id).priority) == "high"
+  end
+
   test "the staff API creates a ticket from the flat request", %{ticket: _} do
     Application.put_env(:escalated, :api_tokens_enabled, true)
     agent = staff!(:agent)
