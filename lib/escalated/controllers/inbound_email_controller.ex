@@ -42,6 +42,16 @@ defmodule Escalated.Controllers.InboundEmailController do
 
   Defaults to `[PostmarkParser]` when unset.
 
+  ## Attachments
+
+  Inline attachments (Postmark content, the raw MIME of SES mail, inline or
+  read from S3) are handed to `config :escalated, save_inbound_attachments:
+  &MyApp.InboundFiles.save/2` with the message and routing result, inside the
+  delivery. It must return `:ok`; anything else answers 500 and, for mail with
+  a Message-ID, rolls the delivery back so the provider retries it. Without a
+  callback they are dropped, with a warning.
+  Provider-hosted files come back in `pending_attachment_downloads`.
+
   ## Responses
 
     * `200 OK` — `%{"status" => "matched" | "created" | "skipped" | "rejected" | "ignored",
@@ -52,6 +62,7 @@ defmodule Escalated.Controllers.InboundEmailController do
   """
   use Phoenix.Controller, formats: [:json]
   import Plug.Conn
+  require Logger
 
   alias Escalated.Schemas.{Contact, Ticket}
   alias Escalated.Services.Email.AgentReplyRejection
@@ -101,7 +112,7 @@ defmodule Escalated.Controllers.InboundEmailController do
     # pass it straight through for the parser to map.
     case parser.parse(params) do
       {:ok, message} ->
-        case process_message(message) do
+        case process_message(message, &save_inline_attachments/2) do
           {:ok, result} ->
             json(conn, %{
               "status" => status_string(result.outcome),
@@ -131,12 +142,54 @@ defmodule Escalated.Controllers.InboundEmailController do
   end
 
   @doc false
-  def process_message(message) do
+  # `store` runs inside the delivery, after the ticket or reply is written, so
+  # a failure rolls the delivery back and the provider retries it.
+  def process_message(message, store \\ fn _message, _result -> :ok end) do
     options = Map.put(InboundEmailSettings.current(), :inbound_secret, inbound_secret())
 
     Delivery.once(message, fn ->
-      Service.process(message, default_lookup(), default_writer(), options)
+      with {:ok, result} <- route(message, options),
+           :ok <- store.(message, result) do
+        {:ok, result}
+      end
     end)
+  end
+
+  defp route(message, options),
+    do: Service.process(message, default_lookup(), default_writer(), options)
+
+  # Inline attachments (Postmark content, the raw MIME of SES mail) go to the
+  # host's `:save_inbound_attachments` callback, as the IMAP poller's
+  # `:save_attachments` option does. Provider-hosted files are returned in
+  # `pending_attachment_downloads` instead. Without a callback they are
+  # dropped, as before, and a warning says so.
+  defp save_inline_attachments(message, result) do
+    files = Enum.filter(Map.get(message, :attachments) || [], &inline_attachment?/1)
+    save = Escalated.config(:save_inbound_attachments)
+
+    cond do
+      files == [] or result.outcome in [:ignored, :rejected, :skipped] ->
+        :ok
+
+      is_function(save, 2) ->
+        case save.(%{message | attachments: files}, result) do
+          :ok -> :ok
+          _ -> {:error, :attachments_not_saved}
+        end
+
+      true ->
+        Logger.warning(
+          "[InboundEmailController] dropped #{length(files)} inline attachment(s); " <>
+            "set :save_inbound_attachments to keep them"
+        )
+
+        :ok
+    end
+  end
+
+  defp inline_attachment?(attachment) do
+    content = Map.get(attachment, :content)
+    is_binary(content) and content != ""
   end
 
   defp status_string(:replied_to_existing), do: "matched"

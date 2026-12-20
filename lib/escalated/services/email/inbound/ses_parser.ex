@@ -29,16 +29,23 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
 
   Best-effort: single-part `text/plain` + `text/html` plus
   `multipart/alternative` bodies are decoded from the raw MIME
-  content when supplied. Missing content leaves `:body_text` +
+  content when supplied. Its attachments become inline
+  `InboundAttachment`s, which the webhook hands to the host's
+  `:save_inbound_attachments` callback. Missing content leaves `:body_text` +
   `:body_html` `nil` — the router still resolves via threading
   metadata so matched replies work regardless.
   """
 
   @behaviour Escalated.Services.Email.Inbound.Parser
 
-  alias Escalated.Services.Email.Inbound.Message
+  alias Escalated.Services.Email.Inbound.{InboundAttachment, Message}
   alias Escalated.Services.Email.Inbound.SESStorage
   alias Escalated.Services.Email.SenderAuthentication
+
+  # Attachment limits, as `Escalated.Services.Email.Inbound.Imap` reads mail.
+  @max_parts 100
+  @max_depth 10
+  @max_attachment_bytes 10 * 1024 * 1024
 
   @impl true
   def name, do: "ses"
@@ -111,8 +118,8 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
     references =
       blank_to_nil(Map.get(common, "references")) || Map.get(headers, "References")
 
-    {body_text, body_html} =
-      if stored, do: extract_raw(stored), else: extract_body(Map.get(notification, "content"))
+    raw = stored || decode_content(Map.get(notification, "content"))
+    {body_text, body_html} = if raw, do: extract_raw(raw), else: {nil, nil}
 
     {:ok,
      %Message{
@@ -127,9 +134,53 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
        references: references,
        headers: headers,
        authentication: ses_authentication(notification, mail),
-       attachments: []
+       attachments: extract_attachments(raw)
      }}
   end
+
+  # The attachments in the raw MIME, read the way the IMAP poller reads them:
+  # at most 100 parts, 10 levels deep. Files past 10 MiB in total are left
+  # out. MIME that cannot be read yields no attachments; its body still comes
+  # from extract_raw/1.
+  defp extract_attachments(nil), do: []
+
+  defp extract_attachments(raw) when is_binary(raw) do
+    mail = Mail.parse(raw)
+    if length(mime_parts(mail, 0)) > @max_parts, do: raise(ArgumentError)
+
+    {files, _total} =
+      mail
+      |> Mail.get_attachments()
+      |> Enum.reduce({[], 0}, fn {filename, data}, {files, total} ->
+        size = byte_size(data)
+
+        if total + size > @max_attachment_bytes do
+          {files, total}
+        else
+          name = if filename in [nil, ""], do: "attachment", else: filename
+
+          file = %InboundAttachment{
+            name: name,
+            content: data,
+            content_type: MIME.from_path(name),
+            size_bytes: size
+          }
+
+          {[file | files], total + size}
+        end
+      end)
+
+    Enum.reverse(files)
+  rescue
+    _ -> []
+  end
+
+  defp mime_parts(_, depth) when depth > @max_depth, do: raise(ArgumentError)
+
+  defp mime_parts(%{multipart: true, parts: parts}, depth),
+    do: Enum.flat_map(parts, &mime_parts(&1, depth + 1))
+
+  defp mime_parts(part, _), do: [part]
 
   defp ses_authentication(notification, mail) do
     dkim_signatures =
@@ -202,15 +253,14 @@ defmodule Escalated.Services.Email.Inbound.SESParser do
     end
   end
 
-  defp extract_body(nil), do: {nil, nil}
-  defp extract_body(""), do: {nil, nil}
-
-  defp extract_body(content_b64) when is_binary(content_b64) do
+  defp decode_content(content_b64) when is_binary(content_b64) and content_b64 != "" do
     case Base.decode64(content_b64, ignore: :whitespace) do
-      {:ok, raw} -> extract_raw(raw)
-      :error -> {nil, nil}
+      {:ok, raw} -> raw
+      :error -> nil
     end
   end
+
+  defp decode_content(_), do: nil
 
   defp extract_raw(raw) do
     with {:ok, headers, body} <- split_headers(raw) do
