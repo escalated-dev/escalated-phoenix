@@ -163,7 +163,7 @@ Add the dependency to `deps` in `mix.exs`, run the package migrations, then `use
 
 ## Required: schedule the recurring jobs
 
-SLA checks, escalation rules, automations, delayed actions and snooze wake-ups only run when something schedules them. Add `Escalated.Scheduler` to your supervision tree after your repo, or run `mix escalated.check_sla`, `run_due_delayed_actions` and `wake_snoozed_tickets` every minute and `evaluate_escalations` and `run_automations` every five minutes. Admin pages warn when the SLA check has not run for 15 minutes; `mix escalated.doctor` checks the setup. See [getting started](docs/getting-started.md#required-schedule-the-recurring-jobs).
+SLA checks, escalation rules, automations, delayed actions, snooze wake-ups and chat cleanup only run when something schedules them. Add `Escalated.Scheduler` to your supervision tree after your repo, or run `mix escalated.check_sla`, `run_due_delayed_actions`, `wake_snoozed_tickets` and `mark_abandoned_chats` every minute and `evaluate_escalations`, `run_automations` and `close_idle_chats` every five minutes. Admin pages warn when the SLA check has not run for 15 minutes; `mix escalated.doctor` checks the setup. See [getting started](docs/getting-started.md#required-schedule-the-recurring-jobs).
 
 ## Learn more
 

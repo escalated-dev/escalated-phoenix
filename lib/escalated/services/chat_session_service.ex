@@ -399,29 +399,42 @@ defmodule Escalated.Services.ChatSessionService do
   end
 
   @doc """
-  Closes idle sessions that have been inactive beyond the threshold.
+  Closes idle sessions that have been inactive beyond the threshold
+  (default: the `:chat_idle_after_minutes` config, 30 minutes when unset).
+  Returns how many it closed.
+
+  `Escalated.Scheduler` runs this every five minutes (`:close_idle_chats`).
+  Running it twice, or from two schedulers at once, closes each session once.
   """
-  def close_idle_sessions(idle_minutes \\ 30) do
+  def close_idle_sessions(idle_minutes \\ idle_after_minutes()) do
     repo = Escalated.repo()
     threshold = DateTime.add(DateTime.utc_now(), -idle_minutes * 60, :second)
 
     sessions = repo.all(ChatSession.idle_before(threshold))
 
     Enum.reduce(sessions, 0, fn session, count ->
-      case end_session(session, ended_by: "system") do
-        {:ok, _} -> count + 1
+      with true <- claim(ChatSession.idle_before(threshold), session, "ended"),
+           {:ok, _} <- end_session(session, ended_by: "system") do
+        count + 1
+      else
         _ -> count
       end
     end)
   end
 
   @doc """
-  Marks sessions as abandoned if they've been waiting too long without an agent.
+  Marks sessions as abandoned if they've been waiting too long without an agent
+  (default: the `:chat_abandon_after_minutes` config, 10 minutes when unset).
+  Returns how many it marked.
 
   The chat's ticket becomes an open ticket, and its requester (and assignee,
   if any) get the new-ticket email that was held back while the chat was live.
+
+  `Escalated.Scheduler` runs this every minute (`:mark_abandoned_chats`).
+  Running it twice, or from two schedulers at once, marks (and emails about)
+  each session once.
   """
-  def mark_abandoned_sessions(wait_minutes \\ 10) do
+  def mark_abandoned_sessions(wait_minutes \\ abandon_after_minutes()) do
     repo = Escalated.repo()
     threshold = DateTime.add(DateTime.utc_now(), -wait_minutes * 60, :second)
 
@@ -430,10 +443,7 @@ defmodule Escalated.Services.ChatSessionService do
     Enum.reduce(sessions, 0, fn session, count ->
       now = DateTime.utc_now()
 
-      with {:ok, _} <-
-             session
-             |> ChatSession.changeset(%{status: "abandoned", ended_at: now})
-             |> repo.update() do
+      if claim(ChatSession.waiting(), session, "abandoned") do
         ticket = repo.get!(Ticket, session.ticket_id)
 
         case ticket
@@ -452,12 +462,34 @@ defmodule Escalated.Services.ChatSessionService do
 
         count + 1
       else
-        _ -> count
+        count
       end
     end)
   end
 
+  @doc false
+  def abandon_after_minutes, do: Escalated.config(:chat_abandon_after_minutes, 10)
+
+  @doc false
+  def idle_after_minutes, do: Escalated.config(:chat_idle_after_minutes, 30)
+
   # Private
+
+  # Moves one session out of `query` to `status` in a single conditional
+  # UPDATE. Only the run whose UPDATE changes the row goes on to end the chat,
+  # so two cleanup runs at once (the scheduler and a host's own job) cannot
+  # both act on the same session.
+  defp claim(query, session, status) do
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    {claimed, _} =
+      Escalated.repo().update_all(
+        from(s in query, where: s.id == ^session.id),
+        set: [status: status, ended_at: now, updated_at: now]
+      )
+
+    claimed == 1
+  end
 
   # Through TicketService.insert/1, which retries a reference collision, but
   # without create/1's side effects: a chat ticket has its own start events.

@@ -116,6 +116,9 @@ config :escalated,
 | `default_priority` | `:medium` | Default ticket priority |
 | `allow_customer_close` | `true` | Allow customers to close their tickets |
 | `sla` | `%{enabled: true, ...}` | SLA configuration map |
+| `scheduler` | `[]` | `Escalated.Scheduler` options: `jobs`, `except` (jobs to leave out), `intervals` (job name to milliseconds). Options given to the child win. See [getting started](getting-started.md#required-schedule-the-recurring-jobs) |
+| `chat_abandon_after_minutes` | `10` | A waiting chat nobody answered for this long is marked abandoned, and its ticket becomes an open ticket (the `:mark_abandoned_chats` job) |
+| `chat_idle_after_minutes` | `30` | A chat with no activity for this long is ended (the `:close_idle_chats` job) |
 | `ticket_subjects` | `%{types: [], resolver: nil}` | Allowlisted host subject types and resolver for attach/API + UI serialization |
 
 ### Separate databases
