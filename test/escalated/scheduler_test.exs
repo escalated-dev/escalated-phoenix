@@ -161,11 +161,8 @@ defmodule Escalated.SchedulerTest do
       waiting = chat_session!("waiting", inserted_at: long_ago)
       idle = chat_session!("active", last_activity_at: long_ago)
 
-      start_supervised!(
-        {Scheduler,
-         name: :escalated_chat_cleanup_test,
-         intervals: %{mark_abandoned_chats: 10, close_idle_chats: 10}}
-      )
+      intervals = %{mark_abandoned_chats: 10, close_idle_chats: 10}
+      start_supervised!({Scheduler, name: :escalated_chat_cleanup_test, intervals: intervals})
 
       assert eventually(fn -> status_of(waiting) == "abandoned" end)
       assert eventually(fn -> status_of(idle) == "ended" end)

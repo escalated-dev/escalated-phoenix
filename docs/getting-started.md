@@ -106,9 +106,9 @@ config :escalated,
 
 ## Required: schedule the recurring jobs
 
-SLA breach checks, escalation rules, automations, delayed workflow actions and
-snooze wake-ups run only when something runs them on a timer. Nothing in a
-Phoenix app does that by default, so pick one of these:
+SLA breach checks, escalation rules, automations, delayed workflow actions,
+snooze wake-ups and chat cleanup run only when something runs them on a timer.
+Nothing in a Phoenix app does that by default, so pick one of these:
 
 **In-process (simplest).** Add `Escalated.Scheduler` to your supervision tree
 after your repo. It runs every job below at its interval, one run of a job at a
@@ -133,8 +133,29 @@ release, where Mix tasks are not available).
 | `:check_sla` | `mix escalated.check_sla` | every minute |
 | `:run_due_delayed_actions` | `mix escalated.run_due_delayed_actions` | every minute |
 | `:wake_snoozed_tickets` | `mix escalated.wake_snoozed_tickets` | every minute |
+| `:mark_abandoned_chats` | `mix escalated.mark_abandoned_chats` | every minute |
 | `:evaluate_escalations` | `mix escalated.evaluate_escalations` | every 5 minutes |
 | `:run_automations` | `mix escalated.run_automations` | every 5 minutes |
+| `:close_idle_chats` | `mix escalated.close_idle_chats` | every 5 minutes |
+
+The two chat jobs finish live chats. `:mark_abandoned_chats` turns a chat
+nobody answered within `chat_abandon_after_minutes` (default 10) into an open
+ticket and sends the new-ticket email that was held back while it was live.
+Until it runs, such a ticket stays live and its emails stay muted.
+`:close_idle_chats` ends a chat with no activity for `chat_idle_after_minutes`
+(default 30). Both are safe to run twice, or from two schedulers at once.
+
+To change an interval or leave a job out of `Escalated.Scheduler` (say you
+already schedule it yourself), pass `intervals:` or `except:` to the child, or
+set them in config:
+
+```elixir
+config :escalated, :scheduler,
+  except: [:close_idle_chats],
+  intervals: %{mark_abandoned_chats: :timer.minutes(2)}
+
+config :escalated, chat_abandon_after_minutes: 15, chat_idle_after_minutes: 60
+```
 
 Optional features add their own: `mix escalated.newsletters.dispatch` (every
 minute, with newsletters on), `mix escalated.purge_guest_access` (hourly, with

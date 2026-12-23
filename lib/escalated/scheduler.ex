@@ -3,16 +3,25 @@ defmodule Escalated.Scheduler do
   Escalated's recurring jobs, an opt-in in-process runner for them, and the
   heartbeat that tells admins whether they run.
 
-  SLA breach checks, escalation rules, automations, delayed workflow actions
-  and snooze wake-ups only happen when something runs them on a timer:
+  SLA breach checks, escalation rules, automations, delayed workflow actions,
+  snooze wake-ups and chat cleanup only happen when something runs them on a
+  timer:
 
   | Job                       | Mix task                               | Interval        |
   |---------------------------|----------------------------------------|-----------------|
   | `:check_sla`              | `mix escalated.check_sla`              | every minute    |
   | `:run_due_delayed_actions`| `mix escalated.run_due_delayed_actions`| every minute    |
   | `:wake_snoozed_tickets`   | `mix escalated.wake_snoozed_tickets`   | every minute    |
+  | `:mark_abandoned_chats`   | `mix escalated.mark_abandoned_chats`   | every minute    |
   | `:evaluate_escalations`   | `mix escalated.evaluate_escalations`   | every 5 minutes |
   | `:run_automations`        | `mix escalated.run_automations`        | every 5 minutes |
+  | `:close_idle_chats`       | `mix escalated.close_idle_chats`       | every 5 minutes |
+
+  `:mark_abandoned_chats` turns a chat nobody answered within
+  `:chat_abandon_after_minutes` (default 10) into an open ticket and sends the
+  new-ticket email that was held back while it was live. `:close_idle_chats`
+  ends a chat with no activity for `:chat_idle_after_minutes` (default 30).
+  Both are safe to run twice, or from two schedulers at once.
 
   ## Running them in-process (opt-in)
 
@@ -31,8 +40,14 @@ defmodule Escalated.Scheduler do
   Quantum instead), or every node runs every job.
 
   Options: `:jobs` (the job names to run, default all of `jobs/0`),
+  `:except` (job names to leave out, for jobs you schedule yourself),
   `:intervals` (a map of job name to milliseconds, overriding the defaults),
-  `:name` (default `Escalated.Scheduler`).
+  `:name` (default `Escalated.Scheduler`). `:jobs`, `:except` and `:intervals`
+  can also be set in app config; options given to the child win:
+
+      config :escalated, :scheduler,
+        except: [:close_idle_chats],
+        intervals: %{mark_abandoned_chats: :timer.minutes(2)}
 
   ## Running them yourself
 
@@ -53,6 +68,7 @@ defmodule Escalated.Scheduler do
 
   alias Escalated.Services.{
     AutomationRunner,
+    ChatSessionService,
     EscalationService,
     SettingsService,
     SlaService,
@@ -70,8 +86,10 @@ defmodule Escalated.Scheduler do
     {:check_sla, "mix escalated.check_sla", "every minute", @minute},
     {:run_due_delayed_actions, "mix escalated.run_due_delayed_actions", "every minute", @minute},
     {:wake_snoozed_tickets, "mix escalated.wake_snoozed_tickets", "every minute", @minute},
+    {:mark_abandoned_chats, "mix escalated.mark_abandoned_chats", "every minute", @minute},
     {:evaluate_escalations, "mix escalated.evaluate_escalations", "every 5 minutes", 5 * @minute},
-    {:run_automations, "mix escalated.run_automations", "every 5 minutes", 5 * @minute}
+    {:run_automations, "mix escalated.run_automations", "every 5 minutes", 5 * @minute},
+    {:close_idle_chats, "mix escalated.close_idle_chats", "every 5 minutes", 5 * @minute}
   ]
 
   @job_names Enum.map(@jobs, &elem(&1, 0))
@@ -103,6 +121,8 @@ defmodule Escalated.Scheduler do
   def run_once(:wake_snoozed_tickets), do: TicketService.wake_snoozed_tickets()
   def run_once(:evaluate_escalations), do: EscalationService.evaluate_rules(Escalated.repo())
   def run_once(:run_automations), do: AutomationRunner.run(Escalated.repo())
+  def run_once(:mark_abandoned_chats), do: ChatSessionService.mark_abandoned_sessions()
+  def run_once(:close_idle_chats), do: ChatSessionService.close_idle_sessions()
 
   @doc """
   Marks SLA breaches, sends SLA warnings `warn_minutes` ahead, and records the
@@ -161,15 +181,16 @@ defmodule Escalated.Scheduler do
 
   defp message(false, nil) do
     "Escalated's recurring jobs are not running: the SLA check has never run, so SLA " <>
-      "breaches, escalation rules, automations and snooze wake-ups are not processed. " <>
-      "Add Escalated.Scheduler to your supervision tree, or schedule each job below."
+      "breaches, escalation rules, automations, snooze wake-ups and chat cleanup are " <>
+      "not processed. Add Escalated.Scheduler to your supervision tree, or schedule " <>
+      "each job below."
   end
 
   defp message(false, _last) do
     "Escalated's recurring jobs are not running: the SLA check has not run for more " <>
-      "than 15 minutes, so SLA breaches, escalation rules, automations and snooze " <>
-      "wake-ups are not processed. Add Escalated.Scheduler to your supervision tree, " <>
-      "or schedule each job below."
+      "than 15 minutes, so SLA breaches, escalation rules, automations, snooze " <>
+      "wake-ups and chat cleanup are not processed. Add Escalated.Scheduler to your " <>
+      "supervision tree, or schedule each job below."
   end
 
   # ---------------------------------------------------------------------------
@@ -183,18 +204,21 @@ defmodule Escalated.Scheduler do
 
   @impl GenServer
   def init(opts) do
+    opts = Keyword.merge(Enum.to_list(Escalated.config(:scheduler, [])), opts)
     names = Keyword.get(opts, :jobs, @job_names)
+    except = Keyword.get(opts, :except, [])
 
-    unknown = names -- @job_names
+    unknown = Enum.uniq(names ++ except) -- @job_names
 
     if unknown != [] do
       raise ArgumentError, "unknown Escalated.Scheduler jobs: #{inspect(unknown)}"
     end
 
     overrides = Map.new(Keyword.get(opts, :intervals, %{}))
+    selected = names -- except
 
     intervals =
-      for {name, _command, _interval, ms} <- @jobs, name in names, into: %{} do
+      for {name, _command, _interval, ms} <- @jobs, name in selected, into: %{} do
         {name, Map.get(overrides, name, ms)}
       end
 

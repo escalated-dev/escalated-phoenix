@@ -128,9 +128,7 @@ defmodule Escalated.NotificationsTest do
       assert mails() == []
     end
 
-    test "the scheduler's chat job sends it, and a host's own run after it sends nothing", %{
-      customer: customer
-    } do
+    test "the scheduler's chat job sends it once", %{customer: customer} do
       {:ok, ticket} =
         TicketService.create(%{
           subject: "Live chat",
