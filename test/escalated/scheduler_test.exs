@@ -9,13 +9,17 @@ defmodule Escalated.SchedulerTest do
   use Escalated.PageCase
 
   alias Escalated.Scheduler
+  alias Escalated.Schemas.ChatSession
+  alias Escalated.Services.TicketService
 
   @commands [
     "mix escalated.check_sla",
     "mix escalated.run_due_delayed_actions",
     "mix escalated.wake_snoozed_tickets",
+    "mix escalated.mark_abandoned_chats",
     "mix escalated.evaluate_escalations",
-    "mix escalated.run_automations"
+    "mix escalated.run_automations",
+    "mix escalated.close_idle_chats"
   ]
 
   setup do
@@ -132,7 +136,148 @@ defmodule Escalated.SchedulerTest do
       assert_raise ArgumentError, ~r/unknown Escalated.Scheduler jobs/, fn ->
         Scheduler.init(jobs: [:nope])
       end
+
+      assert_raise ArgumentError, ~r/unknown Escalated.Scheduler jobs/, fn ->
+        Scheduler.init(except: [:nope])
+      end
     end
+  end
+
+  # Unanswered chats stay "waiting" and their tickets stay live (with the
+  # opening email held back) until mark_abandoned_sessions runs; idle chats
+  # stay open until close_idle_sessions runs. The scheduler runs both.
+  describe "chat cleanup" do
+    test "both chat jobs are scheduled by default" do
+      assert :mark_abandoned_chats in Scheduler.jobs()
+      assert :close_idle_chats in Scheduler.jobs()
+
+      assert {:ok, %{intervals: intervals}} = Scheduler.init([])
+      assert intervals.mark_abandoned_chats == 60_000
+      assert intervals.close_idle_chats == 5 * 60_000
+    end
+
+    test "the in-process runner abandons unanswered chats and closes idle ones" do
+      long_ago = DateTime.add(DateTime.utc_now(:second), -3600, :second)
+      waiting = chat_session!("waiting", inserted_at: long_ago)
+      idle = chat_session!("active", last_activity_at: long_ago)
+
+      start_supervised!(
+        {Scheduler,
+         name: :escalated_chat_cleanup_test,
+         intervals: %{mark_abandoned_chats: 10, close_idle_chats: 10}}
+      )
+
+      assert eventually(fn -> status_of(waiting) == "abandoned" end)
+      assert eventually(fn -> status_of(idle) == "ended" end)
+      assert Escalated.repo().get!(Escalated.Schemas.Ticket, waiting.ticket_id).status == "open"
+    end
+
+    test "app config sets intervals and switches chat jobs off" do
+      put_env(:scheduler, except: [:mark_abandoned_chats], intervals: %{close_idle_chats: 1234})
+
+      assert {:ok, %{intervals: intervals}} = Scheduler.init([])
+      refute Map.has_key?(intervals, :mark_abandoned_chats)
+      assert intervals.close_idle_chats == 1234
+      assert intervals.check_sla == 60_000
+    end
+
+    test "child options win over app config" do
+      put_env(:scheduler, except: [:mark_abandoned_chats, :close_idle_chats])
+
+      assert {:ok, %{intervals: intervals}} = Scheduler.init(except: [])
+      assert Map.has_key?(intervals, :mark_abandoned_chats)
+      assert Map.has_key?(intervals, :close_idle_chats)
+    end
+
+    test "the abandon threshold comes from app config, and a second run is a no-op" do
+      waiting = chat_session!("waiting", inserted_at: minutes_ago(60))
+
+      put_env(:chat_abandon_after_minutes, 90)
+      assert Scheduler.run_once(:mark_abandoned_chats) == 0
+      assert status_of(waiting) == "waiting"
+
+      put_env(:chat_abandon_after_minutes, 30)
+      assert Scheduler.run_once(:mark_abandoned_chats) == 1
+      assert status_of(waiting) == "abandoned"
+      assert Scheduler.run_once(:mark_abandoned_chats) == 0
+    end
+
+    test "the idle threshold comes from app config, and a second run is a no-op" do
+      idle = chat_session!("active", last_activity_at: minutes_ago(60))
+
+      put_env(:chat_idle_after_minutes, 90)
+      assert Scheduler.run_once(:close_idle_chats) == 0
+      assert status_of(idle) == "active"
+
+      put_env(:chat_idle_after_minutes, 30)
+      assert Scheduler.run_once(:close_idle_chats) == 1
+      assert status_of(idle) == "ended"
+      assert Scheduler.run_once(:close_idle_chats) == 0
+    end
+
+    test "the default thresholds are 10 minutes waiting and 30 minutes idle" do
+      fresh_wait = chat_session!("waiting", inserted_at: minutes_ago(5))
+      old_wait = chat_session!("waiting", inserted_at: minutes_ago(11))
+      fresh_idle = chat_session!("active", last_activity_at: minutes_ago(20))
+      old_idle = chat_session!("active", last_activity_at: minutes_ago(31))
+
+      assert Scheduler.run_once(:mark_abandoned_chats) == 1
+      assert Scheduler.run_once(:close_idle_chats) == 1
+
+      assert status_of(fresh_wait) == "waiting"
+      assert status_of(old_wait) == "abandoned"
+      assert status_of(fresh_idle) == "active"
+      assert status_of(old_idle) == "ended"
+    end
+
+    test "each has a mix task" do
+      Mix.shell(Mix.Shell.Process)
+      on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+
+      chat_session!("waiting", inserted_at: minutes_ago(60))
+
+      Mix.Tasks.Escalated.MarkAbandonedChats.run([])
+      assert_received {:mix_shell, :info, ["Escalated: marked 1 chat(s) abandoned."]}
+
+      Mix.Tasks.Escalated.CloseIdleChats.run([])
+      assert_received {:mix_shell, :info, ["Escalated: closed 0 idle chat(s)."]}
+    end
+  end
+
+  defp chat_session!(status, changes) do
+    customer = host_user!(%{name: "Cara"})
+
+    {:ok, ticket} =
+      TicketService.create(%{
+        subject: "Live chat",
+        description: "Hello",
+        requester_id: customer.id,
+        requester_type: "user",
+        channel: "chat",
+        status: "live"
+      })
+
+    %ChatSession{}
+    |> ChatSession.changeset(%{ticket_id: ticket.id, status: status})
+    |> Escalated.repo().insert!()
+    |> Ecto.Changeset.change(changes)
+    |> Escalated.repo().update!()
+  end
+
+  defp status_of(session), do: Escalated.repo().get!(ChatSession, session.id).status
+
+  defp minutes_ago(minutes), do: DateTime.add(DateTime.utc_now(:second), -minutes * 60, :second)
+
+  defp put_env(key, value) do
+    previous = Application.fetch_env(:escalated, key)
+    Application.put_env(:escalated, key, value)
+
+    on_exit(fn ->
+      case previous do
+        {:ok, old} -> Application.put_env(:escalated, key, old)
+        :error -> Application.delete_env(:escalated, key)
+      end
+    end)
   end
 
   defp eventually(fun, tries \\ 100) do

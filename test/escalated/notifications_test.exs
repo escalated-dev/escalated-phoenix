@@ -128,6 +128,34 @@ defmodule Escalated.NotificationsTest do
       assert mails() == []
     end
 
+    test "the scheduler's chat job sends it, and a host's own run after it sends nothing", %{
+      customer: customer
+    } do
+      {:ok, ticket} =
+        TicketService.create(%{
+          subject: "Live chat",
+          description: "Anyone there?",
+          requester_id: customer.id,
+          requester_type: "user",
+          channel: "chat",
+          status: "live"
+        })
+
+      %Escalated.Schemas.ChatSession{}
+      |> Escalated.Schemas.ChatSession.changeset(%{ticket_id: ticket.id, status: "waiting"})
+      |> Escalated.repo().insert!()
+      |> Ecto.Changeset.change(inserted_at: DateTime.add(DateTime.utc_now(:second), -3600))
+      |> Escalated.repo().update!()
+
+      assert [{"", 1}] = Escalated.Scheduler.run(:mark_abandoned_chats)
+      assert Escalated.repo().get!(Ticket, ticket.id).status == "open"
+      assert [mail] = mails()
+      assert mail.subject == "[#{ticket.reference}] New Ticket: Live chat"
+
+      assert Escalated.Services.ChatSessionService.mark_abandoned_sessions() == 0
+      assert mails() == []
+    end
+
     test "the requester gets the thread anchor, with a signed Reply-To", %{customer: customer} do
       conn =
         visit(:post, "/support/tickets", user(customer), %{
