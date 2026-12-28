@@ -13,9 +13,8 @@ defmodule Escalated.Controllers.TwoFactorChallengeController do
   """
   use Phoenix.Controller, formats: [:html, :json]
   import Plug.Conn
-  require Logger
 
-  alias Escalated.Controllers.FormResponse
+  alias Escalated.Controllers.{FormResponse, TwoFactorCode}
   alias Escalated.Plugs.RequireTwoFactor
   alias Escalated.Rendering.UIRenderer
   alias Escalated.Services.TwoFactorService
@@ -53,39 +52,17 @@ defmodule Escalated.Controllers.TwoFactorChallengeController do
   end
 
   defp attempt(conn, user, two_factor, params) do
-    recovery = present(params["recovery_code"])
-    code = present(params["code"])
+    submitted = TwoFactorCode.submitted(params)
 
-    {field, result} =
-      cond do
-        recovery -> {"recovery_code", TwoFactorService.use_recovery_code(two_factor, recovery)}
-        code -> {"code", TwoFactorService.verify_and_consume(two_factor, code)}
-        true -> {"code", :missing}
-      end
-
-    case result do
-      {:ok, _} ->
+    case TwoFactorCode.check(two_factor, submitted, "two-factor challenge failed") do
+      :ok ->
         conn
         |> configure_session(renew: true)
         |> TwoFactorSession.mark_passed(user)
         |> continue()
 
-      :missing ->
-        FormResponse.invalid(
-          conn,
-          %{"code" => "Enter the code from your authenticator app."},
-          RequireTwoFactor.challenge_path()
-        )
-
-      :error ->
-        Logger.notice("Escalated: two-factor challenge failed for user #{inspect(user.id)}")
-
-        message =
-          if field == "recovery_code",
-            do: "That recovery code is not valid.",
-            else: "That code is not valid."
-
-        FormResponse.invalid(conn, %{field => message}, RequireTwoFactor.challenge_path())
+      {:error, errors} ->
+        FormResponse.invalid(conn, errors, RequireTwoFactor.challenge_path())
     end
   end
 
@@ -97,15 +74,6 @@ defmodule Escalated.Controllers.TwoFactorChallengeController do
   defp unauthenticated(conn) do
     conn |> put_status(401) |> json(%{error: "Authentication required"})
   end
-
-  defp present(value) when is_binary(value) and byte_size(value) <= 64 do
-    case String.trim(value) do
-      "" -> nil
-      trimmed -> trimmed
-    end
-  end
-
-  defp present(_), do: nil
 
   defp absolute_url(conn, path) do
     %URI{scheme: to_string(conn.scheme), host: conn.host, port: conn.port, path: path}

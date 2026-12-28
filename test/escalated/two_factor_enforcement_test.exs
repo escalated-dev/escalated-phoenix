@@ -72,6 +72,16 @@ defmodule Escalated.TwoFactorEnforcementTest do
   defp totp(secret, steps \\ 0),
     do: NimbleTOTP.verification_code(secret, time: System.os_time(:second) + steps * 30)
 
+  # Six digits that no time step near now gives.
+  defp wrong_code(secret) do
+    near = Enum.map(-3..3, &totp(secret, &1))
+
+    Enum.find(
+      ["000000", "111111", "222222", "333333", "444444", "555555", "666666", "777777"],
+      &(&1 not in near)
+    )
+  end
+
   # A request through `router` with `session` (the previous response's, to
   # follow a browser). Inertia unless `json: true`.
   defp req(method, path, user, opts \\ []) do
@@ -262,7 +272,7 @@ defmodule Escalated.TwoFactorEnforcementTest do
     on!()
     admin = staff!(:admin)
     %{secret: secret} = enrol!(admin)
-    wrong = if totp(secret) == "000000", do: "111111", else: "000000"
+    wrong = wrong_code(secret)
 
     conn = req(:post, "/support/two-factor/challenge", admin, body: %{"code" => wrong})
     assert conn.status in [302, 303]
@@ -335,7 +345,7 @@ defmodule Escalated.TwoFactorEnforcementTest do
     on!()
     admin = staff!(:admin)
     %{secret: secret} = enrol!(admin)
-    wrong = if totp(secret) == "000000", do: "111111", else: "000000"
+    wrong = wrong_code(secret)
 
     for _ <- 1..5 do
       conn = req(:post, "/support/two-factor/challenge", admin, body: %{"code" => wrong})
@@ -477,10 +487,213 @@ defmodule Escalated.TwoFactorEnforcementTest do
     assert TwoFactorService.confirmed_for(agent)
 
     disabled =
-      req(:post, "/support/admin/settings/two-factor/disable", agent, session: session(confirm))
+      req(:post, "/support/admin/settings/two-factor/disable", agent,
+        body: %{"recovery_code" => hd(codes)},
+        session: session(confirm)
+      )
 
     assert redirected_to?(disabled, "/support/admin/settings/two-factor")
     refute TwoFactorService.confirmed_for(agent)
+  end
+
+  # --- Turning it off ----------------------------------------------------------
+
+  # An enrolled agent past the challenge (with the first recovery code).
+  defp passed! do
+    on!()
+    agent = staff!(:agent)
+    enrolment = enrol!(agent)
+
+    conn =
+      req(:post, "/support/two-factor/challenge", agent,
+        body: %{"recovery_code" => hd(enrolment.recovery_codes)}
+      )
+
+    assert get_session(conn, "escalated_two_factor_passed")
+    Map.merge(enrolment, %{agent: agent, session: session(conn)})
+  end
+
+  defp disable(%{agent: agent, session: session}, body, opts \\ []) do
+    req(
+      :post,
+      "/support/admin/settings/two-factor/disable",
+      agent,
+      [body: body, session: session] ++ opts
+    )
+  end
+
+  test "the page says that disabling needs a code" do
+    %{agent: agent, session: session} = passed!()
+
+    props =
+      page!(
+        req(:get, "/support/admin/settings/two-factor", agent, session: session),
+        "Escalated/Admin/Settings/TwoFactor"
+      )
+
+    assert props["enabled"] == true
+    assert props["disable_requires_code"] == true
+  end
+
+  test "disabling takes an authenticator code or a recovery code" do
+    for field <- ["code", "recovery_code"] do
+      ctx = passed!()
+
+      value =
+        if field == "code", do: totp(ctx.secret), else: Enum.at(ctx.recovery_codes, 1)
+
+      conn = disable(ctx, %{field => value})
+      assert redirected_to?(conn, "/support/admin/settings/two-factor")
+      assert Phoenix.Flash.get(conn.assigns.flash, :success) =~ "disabled"
+      refute get_session(conn, "escalated_two_factor_passed")
+      refute TwoFactorService.confirmed_for(ctx.agent)
+    end
+  end
+
+  test "disabling without a valid code is refused and keeps the enrolment" do
+    for {body, field} <- [
+          {%{}, "code"},
+          {%{"code" => ""}, "code"},
+          {%{"code" => "refused1"}, "code"},
+          {%{"code" => ["1"]}, "code"},
+          {%{"recovery_code" => %{"a" => "1"}}, "code"},
+          {%{"code" => "refused1 refused1"}, "code"},
+          {%{"recovery_code" => String.duplicate("refused1-", 8)}, "code"},
+          {%{"recovery_code" => "refused1-refused1"}, "recovery_code"}
+        ] do
+      ctx = passed!()
+
+      {conn, log} = ExUnit.CaptureLog.with_log([level: :debug], fn -> disable(ctx, body) end)
+      assert redirected_to?(conn, "/support/admin/settings/two-factor")
+      assert Map.keys(get_session(conn, "inertia_errors")) == [field]
+      refute inspect(session(conn)) =~ "refused1"
+      refute log =~ "refused1"
+      if body["code"] == "refused1", do: assert(log =~ "two-factor code refused")
+
+      json = disable(ctx, body, json: true)
+      assert json.status == 422
+      assert Map.keys(Jason.decode!(json.resp_body)["errors"]) == [field]
+
+      assert length(TwoFactorService.confirmed_for(ctx.agent).recovery_codes) == 7
+    end
+  end
+
+  test "disabling refuses a wrong six-digit code" do
+    ctx = passed!()
+    conn = disable(ctx, %{"code" => wrong_code(ctx.secret)})
+    assert get_session(conn, "inertia_errors")["code"] =~ "not valid"
+    assert TwoFactorService.confirmed_for(ctx.agent)
+  end
+
+  test "an enrolment read before the code was used, or before it was removed, accepts no code" do
+    agent = staff!(:agent)
+    %{secret: secret, recovery_codes: [recovery, other | _]} = enrol!(agent)
+    stale = TwoFactorService.confirmed_for(agent)
+    code = totp(secret)
+
+    assert {:ok, _} = TwoFactorService.use_recovery_code(stale, recovery)
+    assert :error = TwoFactorService.use_recovery_code(stale, recovery)
+
+    assert {:error, :invalid_code} =
+             TwoFactorService.verify_recovery_code(repo(), stale, recovery)
+
+    assert {:ok, _} = TwoFactorService.verify_and_consume(stale, code)
+    assert :error = TwoFactorService.verify_and_consume(stale, code)
+
+    # A code used from the old copy does not bring the first one back.
+    assert {:ok, updated} = TwoFactorService.use_recovery_code(stale, other)
+    assert length(updated.recovery_codes) == 6
+
+    current = TwoFactorService.confirmed_for(agent)
+    TwoFactorService.remove(agent.id)
+    assert :error = TwoFactorService.use_recovery_code(current, hd(current.recovery_codes))
+    assert :error = TwoFactorService.verify_and_consume(current, totp(secret, 1))
+    refute TwoFactorService.confirmed_for(agent)
+  end
+
+  test "a setup confirmed after it was read is not removed without a code" do
+    agent = staff!(:agent)
+    {:ok, _} = TwoFactorService.setup(agent)
+    source = TwoFactor.__schema__(:source)
+    test = self()
+
+    # Confirms the setup right after the first read of it.
+    :telemetry.attach(
+      "confirm-meanwhile",
+      repo().config()[:telemetry_prefix] ++ [:query],
+      fn _, _, meta, _ ->
+        if self() == test and meta.source == source and meta.query =~ ~r/^SELECT/ and
+             is_nil(Process.put(:confirmed_meanwhile, true)) do
+          from(t in TwoFactor, where: t.user_id == ^agent.id)
+          |> repo().update_all(set: [is_enabled: true])
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("confirm-meanwhile") end)
+
+    assert {:error, :needs_code} =
+             TwoFactorService.remove_checked(agent.id, fn _ -> {:error, :needs_code} end)
+
+    assert TwoFactorService.confirmed_for(agent)
+  end
+
+  test "disabling refuses a code that was already used" do
+    on!()
+    agent = staff!(:agent)
+    %{secret: secret} = enrol!(agent)
+    code = totp(secret)
+
+    conn = req(:post, "/support/two-factor/challenge", agent, body: %{"code" => code})
+    assert get_session(conn, "escalated_two_factor_passed")
+
+    refused = disable(%{agent: agent, session: session(conn)}, %{"code" => code})
+    assert get_session(refused, "inertia_errors")["code"] =~ "not valid"
+    assert TwoFactorService.confirmed_for(agent)
+  end
+
+  test "disabling shares the attempts of the challenge" do
+    # The challenge took the first of the five attempts.
+    ctx = passed!()
+    valid = %{"recovery_code" => Enum.at(ctx.recovery_codes, 1)}
+
+    for _ <- 1..4 do
+      assert disable(ctx, %{"recovery_code" => "wrong"}).status in [302, 303]
+    end
+
+    assert disable(ctx, valid).status == 429
+    assert req(:post, "/support/two-factor/challenge", ctx.agent, body: valid).status == 429
+    assert TwoFactorService.confirmed_for(ctx.agent)
+  end
+
+  test "a failed removal does not use up the code" do
+    ctx = passed!()
+    code = Enum.at(ctx.recovery_codes, 1)
+
+    assert_raise RuntimeError, "stopped", fn ->
+      TwoFactorService.remove_checked(ctx.agent.id, fn two_factor ->
+        assert {:ok, _} = TwoFactorService.use_recovery_code(two_factor, code)
+        raise "stopped"
+      end)
+    end
+
+    assert code in TwoFactorService.confirmed_for(ctx.agent).recovery_codes
+  end
+
+  test "an unfinished setup is removed without a code" do
+    on!()
+    agent = staff!(:agent)
+    setup = req(:post, "/support/admin/settings/two-factor/setup", agent)
+    assert TwoFactorService.pending_for(agent)
+
+    # Once with the setup, once with nothing to remove.
+    for _ <- 1..2 do
+      conn = disable(%{agent: agent, session: session(setup)}, %{})
+      assert redirected_to?(conn, "/support/admin/settings/two-factor")
+      refute get_session(conn, "inertia_errors")
+      refute TwoFactorService.pending_for(agent)
+    end
   end
 
   test "a customer cannot reach enrolment" do
