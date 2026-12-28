@@ -14,7 +14,7 @@ defmodule Escalated.Services.TwoFactorService do
   only while `Escalated.AccessFeatures.two_factor?/0`.
   """
 
-  import Ecto.Query, only: [from: 2, lock: 2]
+  import Ecto.Query, only: [dynamic: 2, from: 2, lock: 2]
 
   alias Escalated.Schemas.TwoFactor
 
@@ -156,14 +156,22 @@ defmodule Escalated.Services.TwoFactorService do
   confirmed after it was read here, the next round asks for the code.
   """
   def remove_checked(user_id, check) when is_function(check, 1) do
-    {:ok, result} = repo().transaction(fn -> remove_locked(user_id, check) end)
+    {:ok, result} =
+      repo().transaction(fn ->
+        query = from(t in TwoFactor, where: t.user_id == ^user_id, order_by: [desc: t.id])
+        lock_rows(repo(), from(t in TwoFactor, where: t.user_id == ^user_id))
+        remove_locked(query, check, 3)
+      end)
+
     result
   end
 
-  defp remove_locked(user_id, check) do
-    query = from(t in TwoFactor, where: t.user_id == ^user_id, order_by: [desc: t.id])
+  defp remove_locked(_query, _check, 0),
+    do: raise("Two-factor authentication could not be disabled.")
+
+  defp remove_locked(query, check, tries) do
     rows = repo().all(for_update(repo(), query))
-    {confirmed, pending} = Enum.split_with(rows, & &1.is_enabled)
+    {confirmed, pending} = Enum.split_with(rows, &(&1.is_enabled == true))
 
     with :ok <- if(confirmed == [], do: :ok, else: check.(hd(confirmed))) do
       ids = Enum.map(confirmed, & &1.id)
@@ -171,15 +179,24 @@ defmodule Escalated.Services.TwoFactorService do
 
       ids = Enum.map(pending, & &1.id)
 
+      # The column allows NULL, which counts as unfinished.
       {count, _} =
-        from(t in TwoFactor, where: t.id in ^ids and t.is_enabled == false)
+        from(t in TwoFactor,
+          where: t.id in ^ids and (t.is_enabled == false or is_nil(t.is_enabled))
+        )
         |> repo().delete_all()
 
-      if count == length(ids), do: :ok, else: remove_locked(user_id, check)
+      if count == length(ids), do: :ok, else: remove_locked(query, check, tries - 1)
     end
   end
 
-  # SQLite serializes whole write transactions and has no row locks.
+  # Holds the rows until the transaction ends, with a write that changes
+  # nothing. SQLite has no row locks, and a transaction that reads before it
+  # writes there fails instead of waiting for its turn.
+  defp lock_rows(repo, query),
+    do: repo.update_all(query, set: [method: dynamic([t], t.method)])
+
+  # The locking read sees what others have committed, also on MySQL.
   defp for_update(repo, query) do
     if repo.__adapter__() in [Ecto.Adapters.Postgres, Ecto.Adapters.MyXQL],
       do: lock(query, "FOR UPDATE"),
@@ -234,10 +251,7 @@ defmodule Escalated.Services.TwoFactorService do
     {:ok, result} =
       repo.transaction(fn ->
         query = from(t in TwoFactor, where: t.id == ^id)
-        # The UPDATE takes the write lock on SQLite too, before the codes are read.
-        repo.update_all(query,
-          set: [updated_at: DateTime.utc_now() |> DateTime.truncate(:second)]
-        )
+        lock_rows(repo, query)
 
         with %TwoFactor{} = current <- repo.one(for_update(repo, query)),
              {true, remaining} <- TwoFactor.use_recovery_code(current, code),

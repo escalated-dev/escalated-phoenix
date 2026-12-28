@@ -611,6 +611,30 @@ defmodule Escalated.TwoFactorEnforcementTest do
     refute TwoFactorService.confirmed_for(agent)
   end
 
+  test "a refused code changes nothing in the row" do
+    agent = staff!(:agent)
+    enrol!(agent)
+
+    from(t in TwoFactor, where: t.user_id == ^agent.id)
+    |> repo().update_all(set: [updated_at: ~U[2026-01-02 03:04:05Z]])
+
+    before = TwoFactorService.confirmed_for(agent)
+    assert :error = TwoFactorService.use_recovery_code(before, "wrong")
+    assert {:error, :no} = TwoFactorService.remove_checked(agent.id, fn _ -> {:error, :no} end)
+    assert TwoFactorService.confirmed_for(agent) == before
+  end
+
+  test "a row without a confirmed value is removed as an unfinished setup" do
+    agent = staff!(:agent)
+    {:ok, _} = TwoFactorService.setup(agent)
+
+    from(t in TwoFactor, where: t.user_id == ^agent.id)
+    |> repo().update_all(set: [is_enabled: nil])
+
+    assert :ok = TwoFactorService.remove_checked(agent.id, fn _ -> flunk("asked for a code") end)
+    refute repo().get_by(TwoFactor, user_id: agent.id)
+  end
+
   test "a setup confirmed after it was read is not removed without a code" do
     agent = staff!(:agent)
     {:ok, _} = TwoFactorService.setup(agent)
