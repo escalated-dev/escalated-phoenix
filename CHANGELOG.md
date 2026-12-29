@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
+
 ### Changed
 
 - The README and getting started guide install the package from its GitHub release tag, because it is not published on Hex yet. The Hex line is kept as a comment for later.
