@@ -149,7 +149,8 @@ defmodule Escalated.Services.TwoFactorService do
   @doc """
   Removes the user's enrolments at their own request. A confirmed one is
   first handed to `check`, and nothing is removed unless that returns `:ok`.
-  Returns `:ok` or what `check` returned.
+  Returns `:ok` or what `check` returned. A `check` that refuses must not have
+  written anything: only an exception rolls the transaction back.
 
   One transaction, so a code is not used up when the removal fails. An
   unfinished setup is deleted only while it is unfinished: when it was
