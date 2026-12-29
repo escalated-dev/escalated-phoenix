@@ -363,7 +363,12 @@ defmodule Escalated.Router do
           get "/", TwoFactorController, :index
           post "/setup", TwoFactorController, :setup
           post "/confirm", TwoFactorController, :confirm
-          post "/disable", TwoFactorController, :disable
+
+          scope "/" do
+            pipe_through Escalated.Plugs.TwoFactorRateLimit
+            # No request log: Phoenix logs the parameters, here a code.
+            post "/disable", TwoFactorController, :disable, log: false
+          end
         end
 
         # The challenge after the host's password login
@@ -375,7 +380,7 @@ defmodule Escalated.Router do
 
           scope "/" do
             pipe_through Escalated.Plugs.TwoFactorRateLimit
-            post "/challenge", TwoFactorChallengeController, :verify
+            post "/challenge", TwoFactorChallengeController, :verify, log: false
           end
         end
 

@@ -4517,7 +4517,8 @@
         "Escalated.Plugs.TicketVisibility",
         "Escalated.Plugs.EnsureFeatureEnabled.TwoFactor",
         "Escalated.Plugs.EnsureAgent",
-        "Escalated.Plugs.RequireTwoFactor.Enrolment"
+        "Escalated.Plugs.RequireTwoFactor.Enrolment",
+        "Escalated.Plugs.TwoFactorRateLimit"
       ],
       "verb": "POST"
     },

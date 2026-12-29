@@ -4,13 +4,15 @@ defmodule Escalated.Controllers.Admin.TwoFactorController do
   `Escalated/Admin/Settings/TwoFactor` page (escalated-laravel's
   `escalated.admin.two-factor.*`).
 
-  - `index` renders `enabled`, `pending` and `required`.
+  - `index` renders `enabled`, `pending`, `required` and
+    `disable_requires_code`.
   - `setup` creates a pending secret and flashes
     `two_factor_setup: %{qr_uri, recovery_codes}`.
   - `confirm` takes a 6-digit `code`, confirms the enrolment, counts as
     passing the challenge for this sign-in, and flashes
     `two_factor_confirmed: %{recovery_codes}`.
-  - `disable` removes the enrolment.
+  - `disable` removes the enrolment. A confirmed one needs a `code` or
+    `recovery_code`, and the attempts count towards the challenge's limit.
 
   Open to every staff user, not only admins, and mounted only while
   two-factor is switched on. Secrets never appear in props.
@@ -18,7 +20,7 @@ defmodule Escalated.Controllers.Admin.TwoFactorController do
   use Phoenix.Controller, formats: [:html, :json]
   import Plug.Conn
 
-  alias Escalated.Controllers.FormResponse
+  alias Escalated.Controllers.{FormResponse, TwoFactorCode}
   alias Escalated.Plugs.RequireTwoFactor
   alias Escalated.Rendering.UIRenderer
   alias Escalated.Services.TwoFactorService
@@ -30,7 +32,8 @@ defmodule Escalated.Controllers.Admin.TwoFactorController do
     UIRenderer.render_page(conn, "Escalated/Admin/Settings/TwoFactor", %{
       enabled: not is_nil(TwoFactorService.confirmed_for(user)),
       pending: not is_nil(TwoFactorService.pending_for(user)),
-      required: TwoFactorService.required?()
+      required: TwoFactorService.required?(),
+      disable_requires_code: true
     })
   end
 
@@ -72,13 +75,21 @@ defmodule Escalated.Controllers.Admin.TwoFactorController do
     end
   end
 
-  def disable(conn, _params) do
-    TwoFactorService.remove(conn.assigns.current_user.id)
+  def disable(conn, params) do
+    # Read before the transaction, which holds a lock.
+    submitted = TwoFactorCode.submitted(params)
+    check = &TwoFactorCode.check(&1, submitted, "two-factor code refused, two-factor stays on")
 
-    conn
-    |> TwoFactorSession.forget()
-    |> put_flash(:success, "Two-factor authentication disabled.")
-    |> redirect(to: RequireTwoFactor.enrolment_path())
+    case TwoFactorService.remove_checked(conn.assigns.current_user.id, check) do
+      :ok ->
+        conn
+        |> TwoFactorSession.forget()
+        |> put_flash(:success, "Two-factor authentication disabled.")
+        |> redirect(to: RequireTwoFactor.enrolment_path())
+
+      {:error, errors} ->
+        FormResponse.invalid(conn, errors, RequireTwoFactor.enrolment_path())
+    end
   end
 
   defp invalid(conn, message),

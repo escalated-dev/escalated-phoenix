@@ -2,7 +2,7 @@
 
 ## Installation
 
-The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.16 or later.
 
 Requires Elixir 1.18+ and Ecto SQL 3.14+ on the 3.x line. The package requires Decimal 3.1.2+
 within the 3.x line to exclude CVE-2026-97853; earlier Ecto lines depend on

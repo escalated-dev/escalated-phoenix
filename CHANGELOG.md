@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read attachments from SES mail, both inline `content` and messages read from S3. Only the text and HTML bodies were read before. Inline webhook attachments (SES and Postmark) now go to a new `:save_inbound_attachments` callback, as IMAP's `:save_attachments` does. Without the callback they are dropped as before, and a warning is logged. See [inbound attachments](docs/email.md#attachments).
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
 
+### Security
+
+- Turning two-factor off needs an authenticator or recovery code. The attempts count towards the same limit as the challenge, 5 per minute per user. An unfinished setup is still removed without a code.
+- A recovery code can be used only once, also by two sign-ins at the same moment.
+- The request log no longer includes the parameters of the two-factor challenge.
+
+### Upgrading
+
+- Update the published `@escalated-dev/escalated` UI assets together with this version. Older ones do not send the code that turning two-factor off now needs.
+
 ## [0.3.2] - 2026-12-19
 
 ### Added
