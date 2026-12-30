@@ -330,13 +330,15 @@ defmodule Escalated.Notifications do
     end
   end
 
-  # Checked as the host resolves its users too, when it does.
+  # The agent or the admin gate. A host's own resolver, when set, has the
+  # current roles; the user schema then only supplies the address.
   defp staff?(user) do
-    id = Escalated.TicketAccess.user_id(user)
+    user =
+      if is_function(Escalated.config(:access_user_resolver), 1),
+        do: Escalated.TicketVisibility.load_user(Escalated.TicketAccess.user_id(user)),
+        else: user
 
-    Escalated.Permissions.agent?(user) or
-      (is_function(Escalated.config(:access_user_resolver), 1) and
-         Escalated.Permissions.agent?(Escalated.TicketVisibility.load_user(id)))
+    Escalated.Permissions.agent?(user) or Escalated.Permissions.admin?(user)
   end
 
   defp user_email(id) do

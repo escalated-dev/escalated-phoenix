@@ -3,6 +3,7 @@ defmodule Escalated.Controllers.Public.NewsletterTrackingController do
   use Phoenix.Controller, formats: [:html, :json]
   import Plug.Conn
   import Ecto.Query
+  require Logger
 
   alias Escalated.Controllers.NewsletterHttp, as: NH
   alias Escalated.Schemas.Contact
@@ -72,7 +73,7 @@ defmodule Escalated.Controllers.Public.NewsletterTrackingController do
 
     delivery = repo.one(from(d in NewsletterDelivery, where: d.tracking_token == ^token))
 
-    html =
+    rendered =
       if delivery do
         newsletter = repo.get!(Newsletter, delivery.newsletter_id)
         contact = repo.get!(Contact, delivery.contact_id)
@@ -80,12 +81,26 @@ defmodule Escalated.Controllers.Public.NewsletterTrackingController do
         template =
           if newsletter.template_id, do: repo.get(NewsletterTemplate, newsletter.template_id)
 
-        Renderer.render(delivery, newsletter, contact, template, tracked_links: false)
-      else
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Email unavailable</title></head><body><p>This email is no longer available.</p></body></html>"
+        render_mail(delivery, newsletter, contact, template)
       end
 
+    html =
+      rendered ||
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Email unavailable</title></head><body><p>This email is no longer available.</p></body></html>"
+
     conn |> put_resp_content_type("text/html") |> send_resp(200, html)
+  end
+
+  # nil when the contact or theme has changed so that the mail no longer renders.
+  defp render_mail(delivery, newsletter, contact, template) do
+    Renderer.render(delivery, newsletter, contact, template, tracked_links: false)
+  rescue
+    error ->
+      Logger.warning(
+        "Newsletter delivery ##{delivery.id} no longer renders: #{inspect(error.__struct__)}"
+      )
+
+      nil
   end
 
   defp find_delivery(token) do

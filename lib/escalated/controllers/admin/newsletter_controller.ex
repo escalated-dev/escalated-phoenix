@@ -59,11 +59,24 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   end
 
   defp persist_newsletter(conn, data) do
+    repo = Escalated.repo()
     attrs = Map.put(data, :created_by, NH.user_id(conn))
 
-    case Escalated.repo().insert(Newsletter.changeset(%Newsletter{}, attrs)) do
+    # A dispatch run must not see it as sending before it has its deliveries.
+    saved =
+      repo.transaction(fn ->
+        case repo.insert(Newsletter.changeset(%Newsletter{}, attrs)) do
+          {:ok, newsletter} ->
+            if data.status == "sending", do: Planner.plan(newsletter)
+            newsletter
+
+          {:error, cs} ->
+            repo.rollback(cs)
+        end
+      end)
+
+    case saved do
       {:ok, newsletter} ->
-        if data.status == "sending", do: Planner.plan(newsletter)
         NH.redirect(conn, "#{NH.newsletters_base()}/#{newsletter.id}")
 
       {:error, cs} ->

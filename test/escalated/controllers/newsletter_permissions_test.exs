@@ -87,6 +87,16 @@ defmodule Escalated.Controllers.NewsletterPermissionsTest do
     assert repo.aggregate(NewsletterList, :count) == 1
   end
 
+  test "a newsletter that cannot be planned is not created", %{repo: repo} do
+    Application.put_env(:escalated, :newsletter_mailer, fn _ -> :ok end)
+    rule = %{"field" => "inserted_at", "op" => ">", "value" => "not a date"}
+    list = insert_list!(repo, %{kind: "dynamic", filter_json: %{"rules" => [rule]}})
+    params = form(%{target_list_id: list.id}, "sending")
+
+    assert catch_error(call(NewsletterController, :store, @sender, params))
+    assert repo.aggregate(Newsletter, :count) == 0
+  end
+
   test "a test mail needs the send permission and has direct links", %{repo: repo} do
     test_pid = self()
     Application.put_env(:escalated, :newsletter_mailer, &send(test_pid, {:mail, &1}))

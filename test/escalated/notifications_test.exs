@@ -264,6 +264,28 @@ defmodule Escalated.NotificationsTest do
       assert [%{to: "ali@example.com"}] = mails()
     end
 
+    test "an assignee the host's resolver no longer calls staff hears nothing",
+         %{customer: customer, agent: %{id: id}} do
+      ticket = ticket!(customer, assigned_to: id)
+      Application.put_env(:escalated, :access_user_resolver, &%{id: &1, is_agent: false})
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert mails() == []
+    end
+
+    test "an assignee who is only an admin is told", %{customer: customer, agent: agent} do
+      ticket = ticket!(customer, assigned_to: agent.id)
+
+      agent
+      |> Ecto.Changeset.change(is_agent: false, is_admin: true)
+      |> HostTestRepo.update!()
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert [%{to: "ali@example.com"}] = mails()
+    end
+
     test "followers hear about replies they did not write",
          %{customer: customer, agent: agent, other: other} do
       ticket = ticket!(customer, assigned_to: agent.id)

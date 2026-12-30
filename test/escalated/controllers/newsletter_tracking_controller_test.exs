@@ -168,6 +168,10 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     |> ctx.repo.update!()
 
     assert click(@link).status == 400
+
+    page = request(:view, %{"token" => "tokABC123"})
+    assert page.status == 200
+    assert page.resp_body =~ "This email is no longer available."
   end
 
   test "view in browser has direct links" do
