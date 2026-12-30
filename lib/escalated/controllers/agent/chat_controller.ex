@@ -47,7 +47,7 @@ defmodule Escalated.Controllers.Agent.ChatController do
 
       session ->
         if Escalated.Schemas.ChatSession.waiting?(session) do
-          agent_id = conn.assigns[:current_user].id
+          agent_id = current_user_id(conn)
 
           case ChatSessionService.assign_agent(session, agent_id) do
             {:ok, _} -> json(conn, %{data: %{status: "accepted"}})
@@ -59,6 +59,8 @@ defmodule Escalated.Controllers.Agent.ChatController do
         end
     end
   end
+
+  defp current_user_id(conn), do: Escalated.TicketAccess.user_id(conn.assigns[:current_user])
 
   defp not_waiting(conn),
     do: conn |> put_status(409) |> json(%{error: "Session is not waiting"})
@@ -73,7 +75,7 @@ defmodule Escalated.Controllers.Agent.ChatController do
 
       session ->
         if Escalated.Schemas.ChatSession.active?(session) do
-          agent_id = conn.assigns[:current_user].id
+          agent_id = current_user_id(conn)
 
           case ChatSessionService.send_message(session, body, author_id: agent_id, is_agent: true) do
             {:ok, _} ->
@@ -202,7 +204,7 @@ defmodule Escalated.Controllers.Agent.ChatController do
         conn |> put_status(404) |> json(%{error: "Session not found"})
 
       session ->
-        agent_id = conn.assigns[:current_user].id
+        agent_id = current_user_id(conn)
 
         case ChatSessionService.end_session(session, causer_id: agent_id) do
           {:ok, _} -> json(conn, %{data: %{status: "ended"}})
@@ -230,7 +232,7 @@ defmodule Escalated.Controllers.Agent.ChatController do
 
   defp end_open_chat(conn, session) do
     if ChatSession.active?(session) or ChatSession.waiting?(session) do
-      case ChatSessionService.end_session(session, causer_id: conn.assigns[:current_user].id) do
+      case ChatSessionService.end_session(session, causer_id: current_user_id(conn)) do
         {:ok, _} -> json(conn, %{message: "Chat ended."})
         {:error, _} -> conn |> put_status(500) |> json(%{message: "Failed to end chat."})
       end

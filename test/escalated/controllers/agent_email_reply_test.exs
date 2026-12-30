@@ -432,6 +432,15 @@ defmodule Escalated.Controllers.AgentEmailReplyTest do
     assert deliver(other)["reason"] == "sender_mismatch"
   end
 
+  test "a resolver may return staff with string keys", ctx do
+    id = ctx.agent.id
+    Application.put_env(:escalated, :agent_check, &Map.get(&1, "is_agent", false))
+    Application.put_env(:escalated, :access_user_resolver, &%{"id" => &1, "is_agent" => true})
+
+    assert deliver(agent_email(agent_address(ctx.ticket, ctx.agent)))["status"] == "matched"
+    assert [%{author_id: ^id}] = all_replies()
+  end
+
   test "rejects a reply from someone who is no longer staff", ctx do
     ctx.agent |> Ecto.Changeset.change(is_agent: false) |> HostTestRepo.update!()
 

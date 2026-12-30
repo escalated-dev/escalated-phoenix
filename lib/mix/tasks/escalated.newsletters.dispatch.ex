@@ -13,8 +13,12 @@ defmodule Mix.Tasks.Escalated.Newsletters.Dispatch do
 
   defp run_for_tenant(_args) do
     if newsletters_enabled?() do
-      Planner.plan_due()
+      failed = Planner.plan_due()
       Dispatcher.dispatch_batch()
+
+      if failed != [],
+        do: Mix.raise("Escalated: newsletters not started: #{Enum.join(failed, ", ")}")
+
       Mix.shell().info("Escalated: newsletter dispatch tick complete.")
     else
       Mix.shell().info("Newsletter feature disabled — skipping.")

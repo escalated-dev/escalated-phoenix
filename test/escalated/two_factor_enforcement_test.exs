@@ -434,6 +434,25 @@ defmodule Escalated.TwoFactorEnforcementTest do
     refute get_session(throttled, "escalated_two_factor_passed")
   end
 
+  test "users with string keys are throttled one by one, not by address" do
+    on!()
+
+    [first, second] =
+      for kind <- [:agent, :admin] do
+        user = staff!(kind)
+        enrol!(user)
+        %{"id" => user.id, "is_agent" => true}
+      end
+
+    attempt = fn user ->
+      req(:post, "/support/two-factor/challenge", user, body: %{"code" => "refused"}).status
+    end
+
+    for _ <- 1..5, do: assert(attempt.(first) in [302, 303])
+    assert attempt.(first) == 429
+    assert attempt.(second) in [302, 303]
+  end
+
   test "a new login is challenged again" do
     on!()
     admin = staff!(:admin)

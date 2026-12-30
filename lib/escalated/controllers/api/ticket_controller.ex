@@ -203,14 +203,14 @@ defmodule Escalated.Controllers.Api.TicketController do
          true <- TicketActionRegistry.enabled?(action, ticket, user) || :disabled do
       TicketService.reply(ticket, %{
         body: ~s(Custom action "#{action_key}" was triggered.),
-        author_id: user && user.id,
+        author_id: Escalated.TicketAccess.user_id(user),
         is_internal: true
       })
 
       Escalated.Broadcasting.custom_action_triggered(
         ticket,
         action_key,
-        user && user.id,
+        Escalated.TicketAccess.user_id(user),
         Map.get(params, "payload", %{}),
         TicketActionRegistry.metadata(action, ticket, user)
       )

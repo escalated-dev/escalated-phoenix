@@ -57,6 +57,36 @@ defmodule Escalated.Services.Newsletter.PlannerTest do
     assert repo.get!(Newsletter, second.id).status == "sending"
   end
 
+  test "the dispatch task mails what it can, then fails for the rest", %{repo: repo} do
+    rule = %{"field" => "inserted_at", "op" => ">", "value" => "not a date"}
+    broken = insert_list!(repo, %{kind: "dynamic", filter_json: %{"rules" => [rule]}})
+    list = insert_list!(repo)
+    member = %{list_id: list.id, contact_id: insert_contact!(repo).id}
+    repo.insert!(NewsletterListMember.changeset(%NewsletterListMember{}, member))
+    past = DateTime.add(DateTime.utc_now(:second), -60)
+
+    [failed, _sent] =
+      for target <- [broken, list] do
+        attrs = %{target_list_id: target.id, status: "scheduled", scheduled_at: past}
+        insert_newsletter!(repo, attrs)
+      end
+
+    test_pid = self()
+
+    Application.put_env(:escalated, :newsletter_mailer, fn _ ->
+      send(test_pid, :mailed)
+      :ok
+    end)
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert_raise Mix.Error, ~r/not started: #{failed.id}$/, fn ->
+        Mix.Tasks.Escalated.Newsletters.Dispatch.run([])
+      end
+    end)
+
+    assert_received :mailed
+  end
+
   test "a due newsletter starts once, and not after it was unscheduled", %{repo: repo} do
     list = insert_list!(repo)
     contact = insert_contact!(repo)
