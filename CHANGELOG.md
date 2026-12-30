@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-29
+
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
+- Turning two-factor off needs an authenticator or recovery code. The attempts count towards the same limit as the challenge, 5 per minute per user. An unfinished setup is still removed without a code.
+- A recovery code can be used only once, also by two sign-ins at the same moment.
+- The request log no longer includes the parameters of the two-factor challenge.
 
 ### Changed
 
@@ -21,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run chat cleanup from `Escalated.Scheduler`. Nothing in the package called `ChatSessionService.mark_abandoned_sessions/1` or `close_idle_sessions/1`, so unless a host scheduled them, an unanswered chat stayed waiting and its ticket stayed live with email muted. The scheduler now runs `:mark_abandoned_chats` every minute and `:close_idle_chats` every five minutes, with new Mix tasks `mix escalated.mark_abandoned_chats` and `mix escalated.close_idle_chats` for cron. The thresholds come from `:chat_abandon_after_minutes` (default 10) and `:chat_idle_after_minutes` (default 30). Each session is claimed with a conditional update, so a host that already schedules these functions can keep doing so: two runs never act on, or email about, the same chat twice. To leave the jobs out of the scheduler, set `config :escalated, :scheduler, except: [:mark_abandoned_chats, :close_idle_chats]` (the child also takes `except:`). See [getting started](docs/getting-started.md#required-schedule-the-recurring-jobs).
 - Read attachments from SES mail, both inline `content` and messages read from S3. Only the text and HTML bodies were read before. Inline webhook attachments (SES and Postmark) now go to a new `:save_inbound_attachments` callback, as IMAP's `:save_attachments` does. Without the callback they are dropped as before, and a warning is logged. See [inbound attachments](docs/email.md#attachments).
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
+
+### Upgrading
+
+- Update the published `@escalated-dev/escalated` UI assets together with this version. Older ones do not send the code that turning two-factor off now needs.
 
 ## [0.3.2] - 2026-12-19
 

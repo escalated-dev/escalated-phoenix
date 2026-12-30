@@ -1,8 +1,8 @@
 defmodule Escalated.Plugs.TwoFactorRateLimit do
   @moduledoc """
-  Throttles the two-factor challenge's verify route: 5 attempts a minute per
-  signed-in user (per client address when there is none), answering 429
-  beyond that. Override with
+  Throttles the two-factor challenge's verify route and turning two-factor
+  off, together: 5 attempts a minute per signed-in user (per client address
+  when there is none), answering 429 beyond that. Override with
 
       config :escalated, two_factor_rate_limit: %{max_requests: 5, window_ms: 60_000}
 

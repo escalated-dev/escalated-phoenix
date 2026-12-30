@@ -14,7 +14,7 @@ defmodule Escalated.Services.TwoFactorService do
   only while `Escalated.AccessFeatures.two_factor?/0`.
   """
 
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [dynamic: 2, from: 2, lock: 2]
 
   alias Escalated.Schemas.TwoFactor
 
@@ -146,6 +146,64 @@ defmodule Escalated.Services.TwoFactorService do
     count
   end
 
+  @doc """
+  Removes the user's enrolments at their own request. A confirmed one is
+  first handed to `check`, and nothing is removed unless that returns `:ok`.
+  Returns `:ok` or what `check` returned. A `check` that refuses must not have
+  written anything: only an exception rolls the transaction back.
+
+  One transaction, so a code is not used up when the removal fails. An
+  unfinished setup is deleted only while it is unfinished: when it was
+  confirmed after it was read here, the next round asks for the code.
+  """
+  def remove_checked(user_id, check) when is_function(check, 1) do
+    {:ok, result} =
+      repo().transaction(fn ->
+        query = from(t in TwoFactor, where: t.user_id == ^user_id, order_by: [desc: t.id])
+        lock_rows(repo(), from(t in TwoFactor, where: t.user_id == ^user_id))
+        remove_locked(query, check, 3)
+      end)
+
+    result
+  end
+
+  defp remove_locked(_query, _check, 0),
+    do: raise("Two-factor authentication could not be disabled.")
+
+  defp remove_locked(query, check, tries) do
+    rows = repo().all(for_update(repo(), query))
+    {confirmed, pending} = Enum.split_with(rows, &(&1.is_enabled == true))
+
+    with :ok <- if(confirmed == [], do: :ok, else: check.(hd(confirmed))) do
+      ids = Enum.map(confirmed, & &1.id)
+      from(t in TwoFactor, where: t.id in ^ids) |> repo().delete_all()
+
+      ids = Enum.map(pending, & &1.id)
+
+      # The column allows NULL, which counts as unfinished.
+      {count, _} =
+        from(t in TwoFactor,
+          where: t.id in ^ids and (t.is_enabled == false or is_nil(t.is_enabled))
+        )
+        |> repo().delete_all()
+
+      if count == length(ids), do: :ok, else: remove_locked(query, check, tries - 1)
+    end
+  end
+
+  # Holds the rows until the transaction ends, with a write that changes
+  # nothing. SQLite has no row locks, and a transaction that reads before it
+  # writes there fails instead of waiting for its turn.
+  defp lock_rows(repo, query),
+    do: repo.update_all(query, set: [method: dynamic([t], t.method)])
+
+  # The locking read sees what others have committed, also on MySQL.
+  defp for_update(repo, query) do
+    if repo.__adapter__() in [Ecto.Adapters.Postgres, Ecto.Adapters.MyXQL],
+      do: lock(query, "FOR UPDATE"),
+      else: query
+  end
+
   # ---- Verification -----------------------------------------------------------
 
   @doc """
@@ -180,24 +238,34 @@ defmodule Escalated.Services.TwoFactorService do
 
   def verify_and_consume(_two_factor, _code), do: :error
 
-  @doc "Uses a recovery code: `{:ok, updated}` (the code removed) or `:error`."
-  def use_recovery_code(%TwoFactor{} = two_factor, code) when is_binary(code) do
-    case TwoFactor.use_recovery_code(two_factor, code) do
-      {true, remaining} ->
-        two_factor
-        |> Ecto.Changeset.change(recovery_codes: remaining)
-        |> repo().update()
-        |> case do
-          {:ok, updated} -> {:ok, updated}
-          {:error, _} -> :error
-        end
-
-      {false, _} ->
-        :error
-    end
-  end
+  @doc """
+  Uses a recovery code: `{:ok, updated}` (the code removed) or `:error`. The
+  codes are read again under a lock, so of two requests with the same code one
+  succeeds, and none does once the enrolment is gone.
+  """
+  def use_recovery_code(%TwoFactor{} = two_factor, code) when is_binary(code),
+    do: consume_recovery_code(repo(), two_factor, code)
 
   def use_recovery_code(_two_factor, _code), do: :error
+
+  defp consume_recovery_code(repo, %TwoFactor{id: id}, code) do
+    {:ok, result} =
+      repo.transaction(fn ->
+        query = from(t in TwoFactor, where: t.id == ^id)
+        lock_rows(repo, query)
+
+        with %TwoFactor{} = current <- repo.one(for_update(repo, query)),
+             {true, remaining} <- TwoFactor.use_recovery_code(current, code),
+             {:ok, updated} <-
+               current |> Ecto.Changeset.change(recovery_codes: remaining) |> repo.update() do
+          {:ok, updated}
+        else
+          _ -> :error
+        end
+      end)
+
+    result
+  end
 
   # The time step within the drift window whose code matches, newer than
   # `last_used`; nil when none does.
@@ -254,15 +322,7 @@ defmodule Escalated.Services.TwoFactorService do
   def verify_recovery_code(repo, %TwoFactor{} = tf, code) do
     repo = Escalated.Tenancy.scoped_repo(repo)
 
-    case TwoFactor.use_recovery_code(tf, code) do
-      {true, new_codes} ->
-        tf
-        |> Ecto.Changeset.change(recovery_codes: new_codes)
-        |> repo.update()
-
-      {false, _} ->
-        {:error, :invalid_code}
-    end
+    with :error <- consume_recovery_code(repo, tf, code), do: {:error, :invalid_code}
   end
 
   @doc "Disable 2FA for a user."

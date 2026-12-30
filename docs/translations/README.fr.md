@@ -147,9 +147,9 @@
 ## Démarrage rapide
 
 ```elixir
-# Not on Hex yet: install the v0.3.2 release tag from GitHub.
-# Once it is published: {:escalated, "~> 0.3.2", hex: :escalated_phoenix}
-{:escalated, github: "escalated-dev/escalated-phoenix", tag: "v0.3.2"}
+# Not on Hex yet: install the v0.3.3 release tag from GitHub.
+# Once it is published: {:escalated, "~> 0.3.3", hex: :escalated_phoenix}
+{:escalated, github: "escalated-dev/escalated-phoenix", tag: "v0.3.3"}
 ```
 
 ```bash

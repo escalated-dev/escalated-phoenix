@@ -103,10 +103,12 @@ With `ESCALATED_TWO_FACTOR=true` (or `access: [two_factor: true]`):
 - **Enrolment.** Every staff user (agents too, not only admins) can set up
   TOTP at `{prefix}/admin/settings/two-factor`
   (`Escalated/Admin/Settings/TwoFactor`, props `enabled`, `pending`,
-  `required`): `POST .../setup` issues a 160-bit secret, an `otpauth://` URI
-  and eight recovery codes (flash `two_factor_setup`); `POST .../confirm`
-  takes a 6-digit `code` (flash `two_factor_confirmed`); `POST .../disable`
-  removes the enrolment. Secrets and recovery codes are stored encrypted
+  `required`, `disable_requires_code`): `POST .../setup` issues a 160-bit
+  secret, an `otpauth://` URI and eight recovery codes (flash
+  `two_factor_setup`); `POST .../confirm` takes a 6-digit `code` (flash
+  `two_factor_confirmed`); `POST .../disable` takes a `code` or
+  `recovery_code` and removes the enrolment. An unfinished setup is removed
+  without one. Secrets and recovery codes are stored encrypted
   under `:two_factor_secret` (or `:guest_access_secret`). TOTP is RFC 6238
   (SHA-1, 6 digits, 30 s) via `nimble_totp`, accepting one step of drift.
   The page is in `Escalated.RoutePermissions` with no permission, so it
@@ -128,7 +130,7 @@ With `ESCALATED_TWO_FACTOR=true` (or `access: [two_factor: true]`):
 - A code works once: its time step is recorded (`two_factors.last_used_step`)
   and that step or any earlier one is refused. Recovery codes are removed
   when used.
-- The challenge is throttled to 5 attempts a minute per user
+- The challenge and `disable` share a limit of 5 attempts a minute per user
   (`two_factor_rate_limit: %{max_requests: 5, window_ms: 60_000}`).
 - **Required.** `two_factor: [required: true]` (env
   `ESCALATED_TWO_FACTOR_REQUIRED`), or the `two_factor_required` general
