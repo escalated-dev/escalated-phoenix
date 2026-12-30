@@ -21,7 +21,7 @@ defmodule Escalated.Services.Newsletter.Planner do
     match?({:ok, _}, start_scheduled(id, now))
   rescue
     error ->
-      Logger.error("Newsletter ##{id} could not be started: #{Exception.message(error)}")
+      Logger.error("Newsletter ##{id} could not be started: #{inspect(error.__struct__)}")
       false
   end
 
