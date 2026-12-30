@@ -44,6 +44,7 @@ defmodule Escalated.Controllers.AgentEmailReplyTest do
     :user_repo,
     :user_schema,
     :agent_check,
+    :access_user_resolver,
     :visibility,
     :email_domain,
     :email_inbound_secret,
@@ -402,6 +403,18 @@ defmodule Escalated.Controllers.AgentEmailReplyTest do
     })
 
     assert deliver(agent_email(agent_address(ctx.ticket, ctx.agent)))["status"] == "matched"
+  end
+
+  test "a host's resolver gets the id in the address as the user schema has it", ctx do
+    %{id: id} = agent = ctx.agent
+
+    Application.put_env(:escalated, :access_user_resolver, fn
+      ^id -> agent
+      _ -> nil
+    end)
+
+    assert deliver(agent_email(agent_address(ctx.ticket, agent)))["status"] == "matched"
+    assert [%{author_id: ^id}] = all_replies()
   end
 
   test "rejects a reply from someone who is no longer staff", ctx do

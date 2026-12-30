@@ -115,16 +115,16 @@ defmodule Escalated.Channels.ChatBroadcastTest do
     assert %{status: "waiting", agent_id: nil} = ChatSessionService.find_by_ticket(ticket.id)
   end
 
-  # Routes chats to 900, and has 901 accept the chat when `event` is announced,
+  # Routes chats to `routed_to`, and has 901 accept the chat when `event` is announced,
   # which is just before routing.
-  defp accept_on!(event) do
+  defp accept_on!(event, routed_to \\ 900) do
     repo = Escalated.repo()
 
     for id <- [900, 901] do
       repo.insert!(%AgentProfile{user_id: id, chat_status: "online"})
     end
 
-    rule = %{name: "Chat", agent_ids: [900]}
+    rule = %{name: "Chat", agent_ids: [routed_to]}
     repo.insert!(ChatRoutingRule.changeset(%ChatRoutingRule{}, rule))
 
     hook = %{url: "https://example.test/hook", events: [event], active: true}
@@ -149,6 +149,17 @@ defmodule Escalated.Channels.ChatBroadcastTest do
     {:ok, active} = ChatSessionService.assign_agent(session, 900)
     department = Escalated.repo().insert!(%Department{name: "Billing", slug: "billing"})
     accept_on!("chat.transferred")
+
+    assert {:ok, %{status: "active", agent_id: 901}} =
+             ChatSessionService.transfer_session(active, to_department_id: department.id)
+  end
+
+  test "a transferred chat accepted while routing finds nobody answers with that agent" do
+    {_ticket, session} = start_chat!()
+    {:ok, active} = ChatSessionService.assign_agent(session, 900)
+    department = Escalated.repo().insert!(%Department{name: "Billing", slug: "billing"})
+    # 902 has no profile, so is not online.
+    accept_on!("chat.transferred", 902)
 
     assert {:ok, %{status: "active", agent_id: 901}} =
              ChatSessionService.transfer_session(active, to_department_id: department.id)
