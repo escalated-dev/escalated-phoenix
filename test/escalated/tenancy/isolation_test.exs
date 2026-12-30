@@ -121,6 +121,24 @@ defmodule Escalated.Tenancy.IsolationTest do
     end)
   end
 
+  test "a waiting chat is accepted once, and only by an agent of its merchant", ctx do
+    alias Escalated.Schemas.ChatSession
+    alias Escalated.Services.ChatSessionService
+
+    Tenancy.run("a", fn ->
+      attrs = %{ticket_id: ctx.ticket_a.id}
+      session = Repo.insert!(ChatSession.changeset(%ChatSession{}, attrs))
+
+      assert_raise Tenancy.Error, fn -> ChatSessionService.assign_agent(session, ctx.b.id) end
+      assert Repo.get!(ChatSession, session.id).status == "waiting"
+
+      id = ctx.a.id
+      assert {:ok, %{agent_id: ^id}} = ChatSessionService.assign_agent(session, id)
+      assert {:error, :not_waiting} = ChatSessionService.assign_agent(session, id)
+      assert Repo.get!(Ticket, ctx.ticket_a.id).assigned_to == id
+    end)
+  end
+
   test "foreign loaded structs, forged ownership and moving a primary key cannot write", ctx do
     Tenancy.run("a", fn ->
       for foreign <- [ctx.ticket_b, %{ctx.ticket_b | tenant_id: "a"}] do

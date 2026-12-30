@@ -33,7 +33,7 @@ defmodule Escalated.Controllers.NewsletterPermissionsTest do
     }
   end
 
-  defp update(newsletter, user, status) do
+  defp save(newsletter, user, status) do
     params = newsletter |> form(status) |> Map.put("newsletter", to_string(newsletter.id))
     call(NewsletterController, :update, user, params)
   end
@@ -42,7 +42,7 @@ defmodule Escalated.Controllers.NewsletterPermissionsTest do
     for status <- ~w(sending paused sent failed) do
       newsletter = insert_newsletter!(repo, %{status: status})
 
-      assert update(newsletter, @sender, "sending").status == 422
+      assert save(newsletter, @sender, "sending").status == 422
       assert %{subject: "Hi", status: ^status} = repo.get!(Newsletter, newsletter.id)
     end
 
@@ -53,22 +53,22 @@ defmodule Escalated.Controllers.NewsletterPermissionsTest do
     newsletter = insert_newsletter!(repo, %{status: "scheduled"})
 
     for status <- ~w(draft scheduled sending) do
-      assert update(newsletter, @manager, status).status == 403
+      assert save(newsletter, @manager, status).status == 403
       assert %{subject: "Hi", status: "scheduled"} = repo.get!(Newsletter, newsletter.id)
     end
 
-    assert update(newsletter, @sender, "draft").status == 302
+    assert save(newsletter, @sender, "draft").status == 302
     assert %{subject: "After", status: "draft"} = repo.get!(Newsletter, newsletter.id)
   end
 
   test "drafts can be edited with the manage permission, but not sent", %{repo: repo} do
     newsletter = insert_newsletter!(repo)
 
-    assert update(newsletter, @manager, "sending").status == 403
-    assert update(newsletter, @manager, "scheduled").status == 403
+    assert save(newsletter, @manager, "sending").status == 403
+    assert save(newsletter, @manager, "scheduled").status == 403
     assert %{subject: "Hi", status: "draft"} = repo.get!(Newsletter, newsletter.id)
 
-    assert update(newsletter, @manager, "draft").status == 302
+    assert save(newsletter, @manager, "draft").status == 302
     assert repo.get!(Newsletter, newsletter.id).subject == "After"
   end
 

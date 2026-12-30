@@ -17,6 +17,7 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     Application.put_env(:escalated, :newsletter_markdown_renderer, & &1)
     newsletter = insert_newsletter!(repo, %{status: "sent", body_markdown: @body})
     contact = insert_contact!(repo)
+    now = DateTime.utc_now(:second)
 
     delivery =
       repo.insert!(%NewsletterDelivery{
@@ -25,7 +26,8 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
         email_at_send: contact.email,
         status: "sent",
         tracking_token: "tokABC123",
-        sent_at: DateTime.utc_now(:second)
+        sent_at: now,
+        created_at: now
       })
 
     %{newsletter: newsletter, contact: contact, delivery: delivery}
@@ -82,8 +84,15 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
   end
 
   test "a template changed after the mail was sent does not vouch for unsigned links", ctx do
+    sent_at = ctx.delivery.sent_at
+
     template =
-      ctx.repo.insert!(%NewsletterTemplate{name: "T", theme: "default", body_markdown: @body})
+      ctx.repo.insert!(%NewsletterTemplate{
+        name: "T",
+        theme: "default",
+        body_markdown: @body,
+        updated_at: sent_at
+      })
 
     ctx.newsletter
     |> Ecto.Changeset.change(body_markdown: nil, template_id: template.id)
@@ -94,7 +103,7 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     template
     |> Ecto.Changeset.change(
       body_markdown: ~s(<a href="#{@other}">Offer</a>),
-      updated_at: DateTime.add(DateTime.utc_now(:second), 60)
+      updated_at: DateTime.add(sent_at, 60)
     )
     |> ctx.repo.update!()
 

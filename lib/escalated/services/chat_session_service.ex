@@ -61,13 +61,16 @@ defmodule Escalated.Services.ChatSessionService do
   defp activate_guest_session(ticket, session) do
     announce("chat.started", session, ticket)
 
-    assigned =
+    session =
       with {:ok, agent_id} when not is_nil(agent_id) <-
              ChatRoutingService.find_available_agent(ticket.department_id, ticket),
-           {:ok, assigned} <- assign_agent(session, agent_id),
-           do: assigned
+           {:ok, assigned} <- assign_agent(session, agent_id) do
+        assigned
+      else
+        # Nobody is free, or someone accepted it first.
+        _ -> Escalated.repo().get!(ChatSession, session.id)
+      end
 
-    session = if match?(%ChatSession{}, assigned), do: assigned, else: session
     broadcast_session_started(ticket, session)
     session
   end
@@ -149,18 +152,17 @@ defmodule Escalated.Services.ChatSessionService do
     # The chat and its ticket are assigned together, or neither is.
     claimed =
       repo.transaction(fn ->
-        with {:ok, updated} <- take(session, changeset) do
-          ticket = repo.get!(Ticket, updated.ticket_id)
-
-          case ticket |> Ticket.changeset(%{assigned_to: agent_id}) |> repo.update() do
-            {:ok, assigned} -> {:ok, updated, assigned}
-            {:error, error} -> repo.rollback(error)
-          end
+        with :ok <- take(session),
+             {:ok, updated} <- repo.update(changeset),
+             {:ok, assigned} <- repo.update(Ticket.changeset(ticket, %{assigned_to: agent_id})) do
+          {updated, assigned}
+        else
+          {:error, error} -> repo.rollback(error)
         end
       end)
 
     case claimed do
-      {:ok, {:ok, updated, ticket}} ->
+      {:ok, {updated, ticket}} ->
         announce("chat.assigned", updated, ticket)
 
         Broadcasting.broadcast_chat_event("chat:agent_joined", %{
@@ -170,10 +172,6 @@ defmodule Escalated.Services.ChatSessionService do
         })
 
         {:ok, updated}
-
-      # Nothing was written, so there is nothing to roll back.
-      {:ok, error} ->
-        error
 
       error ->
         error
@@ -491,17 +489,18 @@ defmodule Escalated.Services.ChatSessionService do
   # Private
 
   # Takes a waiting session in one conditional UPDATE, so only one agent can.
-  defp take(%ChatSession{status: "waiting"} = session, %{valid?: true} = changeset) do
+  # It sets the status only: tenancy and ticket visibility check the agent when
+  # the record is updated, and refuse a bulk change of it.
+  defp take(%ChatSession{status: "waiting"} = session) do
     query = from(s in ChatSession.waiting(), where: s.id == ^session.id)
-    changes = Map.put(changeset.changes, :updated_at, DateTime.utc_now(:second))
 
-    case Escalated.repo().update_all(query, set: Map.to_list(changes)) do
-      {1, _} -> {:ok, Ecto.Changeset.apply_changes(changeset)}
+    case Escalated.repo().update_all(query, set: [status: "active"]) do
+      {1, _} -> :ok
       _ -> {:error, :not_waiting}
     end
   end
 
-  defp take(_session, changeset), do: Escalated.repo().update(changeset)
+  defp take(_session), do: :ok
 
   # Moves one session out of `query` to `status` in a single conditional
   # UPDATE. Only the run whose UPDATE changes the row goes on to end the chat,

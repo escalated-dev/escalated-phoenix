@@ -13,6 +13,7 @@ defmodule Escalated.Channels.ChatBroadcastTest do
 
   import Ecto.Query, only: [from: 2]
 
+  alias Escalated.Schemas.{AgentProfile, ChatRoutingRule, ChatSession}
   alias Escalated.Services.ChatSessionService
   alias Escalated.Test.GuestAccessHelpers
 
@@ -74,6 +75,41 @@ defmodule Escalated.Channels.ChatBroadcastTest do
 
     assert {:error, %Ecto.Changeset{}} = ChatSessionService.assign_agent(session, 900)
     assert %{status: "waiting", agent_id: nil} = ChatSessionService.find_by_ticket(ticket.id)
+  end
+
+  test "a guest chat accepted while it is being routed answers with that agent" do
+    repo = Escalated.repo()
+
+    for id <- [900, 901] do
+      repo.insert!(%AgentProfile{user_id: id, chat_status: "online"})
+    end
+
+    rule = %{name: "Chat", agent_ids: [900]}
+    repo.insert!(ChatRoutingRule.changeset(%ChatRoutingRule{}, rule))
+
+    hook = %{url: "https://example.test/hook", events: ["chat.started"], active: true}
+    {:ok, _} = Escalated.Webhooks.create(repo, hook)
+
+    # The webhook for the new chat goes out before routing: 901 accepts it then.
+    Application.put_env(:escalated, :webhook_sync, true)
+
+    Application.put_env(:escalated, :webhook_http_client, fn _url, _headers, _body ->
+      session = repo.one!(ChatSession)
+      {:ok, _} = ChatSessionService.assign_agent(session, 901)
+      {:ok, %{status: 200, body: "ok"}}
+    end)
+
+    on_exit(fn ->
+      Application.delete_env(:escalated, :webhook_sync)
+      Application.delete_env(:escalated, :webhook_http_client)
+    end)
+
+    GuestAccessHelpers.configure()
+    proof = GuestAccessHelpers.proof("visitor@example.test", "chat")
+    guest = %{guest_email: "visitor@example.test", message: "Hello"}
+
+    assert {:ok, _, %{status: "active", agent_id: 901}, _} =
+             ChatSessionService.start_guest(proof, guest)
   end
 
   test "a guest is not sent the ids of staff" do
