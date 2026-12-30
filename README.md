@@ -150,9 +150,9 @@
 The shared agent and admin pages require `@escalated-dev/escalated` 0.12.16 or later.
 
 ```elixir
-# Not on Hex yet: install the v0.3.3 release tag from GitHub.
-# Once it is published: {:escalated, "~> 0.3.3", hex: :escalated_phoenix}
-{:escalated, github: "escalated-dev/escalated-phoenix", tag: "v0.3.3"}
+# Not on Hex yet: install the v0.3.4 release tag from GitHub.
+# Once it is published: {:escalated, "~> 0.3.4", hex: :escalated_phoenix}
+{:escalated, github: "escalated-dev/escalated-phoenix", tag: "v0.3.4"}
 ```
 
 ```bash

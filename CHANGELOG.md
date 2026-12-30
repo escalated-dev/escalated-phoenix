@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
 ### Security
 
 - Newsletters that are sending, paused, sent or failed can no longer be changed, and changing a scheduled one needs `newsletters.send`.
