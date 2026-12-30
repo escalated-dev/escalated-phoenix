@@ -38,6 +38,27 @@ defmodule Escalated.Services.Newsletter.RendererTest do
     assert html =~ "/escalated/n/o/tok-abc"
   end
 
+  test "a mail without links to track makes no signing key", %{repo: repo} do
+    delivery = %{tracking_token: "tok"}
+    newsletter = %{subject: "S", body_markdown: "Hello", theme: "default"}
+    contact = %{name: "A", email: "a@example.com", metadata: %{}}
+    key = [key: "newsletter.click_key"]
+
+    Application.put_env(:escalated, :newsletter_markdown_renderer, fn _md ->
+      ~s(<p><a href="mailto:help@example.com">Mail us</a></p>)
+    end)
+
+    assert Renderer.render(delivery, newsletter, contact) =~ "/escalated/n/o/tok"
+    refute repo.get_by(Escalated.Schemas.EscalatedSetting, key)
+
+    Application.put_env(:escalated, :newsletter_markdown_renderer, fn _md ->
+      ~s(<p><a href="https://example.com">Go</a></p>)
+    end)
+
+    assert Renderer.render(delivery, newsletter, contact) =~ "/escalated/n/c/tok?u="
+    assert repo.get_by(Escalated.Schemas.EscalatedSetting, key)
+  end
+
   test "tracking disabled preserves links", %{repo: _} do
     Application.put_env(:escalated, :newsletter_tracking_enabled, false)
     body = ~s(<a href="https://example.com">Go</a>)

@@ -211,9 +211,11 @@ defmodule Escalated.Controllers.InboundEmailController do
   end
 
   # The staff member an agent reply address names, through the same lookup
-  # ticket access uses (tenant-scoped with tenancy on).
+  # ticket access uses (tenant-scoped with tenancy on), with the email their
+  # notifications went to: a host's resolver may return only the id and roles.
   defp agent_user(user_id) do
-    if Escalated.config(:user_schema), do: Escalated.TicketVisibility.load_user(user_id)
+    user = if Escalated.config(:user_schema), do: Escalated.TicketVisibility.load_user(user_id)
+    user && Map.put(user, :email, Escalated.Notifications.user_email(user_id))
   rescue
     Ecto.Query.CastError -> nil
   end

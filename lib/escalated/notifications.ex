@@ -337,7 +337,8 @@ defmodule Escalated.Notifications do
     Escalated.Permissions.agent?(user) or Escalated.Permissions.admin?(user)
   end
 
-  defp user_email(id) do
+  @doc false
+  def user_email(id) do
     case load_user(id) do
       %{email: email} -> present(email)
       _ -> nil

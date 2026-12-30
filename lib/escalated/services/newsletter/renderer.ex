@@ -22,10 +22,12 @@ defmodule Escalated.Services.Newsletter.Renderer do
     themed = render_untracked(delivery, newsletter, contact, template)
 
     if tracking_enabled?() do
-      key = if Keyword.get(opts, :tracked_links, true), do: ClickLink.key!()
+      own = [unsubscribe_url(delivery), view_in_browser_url(delivery)]
+      sign? = Keyword.get(opts, :tracked_links, true) and has_tracked_link?(themed, own)
+      key = if sign?, do: ClickLink.key!()
 
       themed
-      |> rewrite_links(delivery, key)
+      |> rewrite_links(delivery, own, key)
       |> inject_pixel(delivery)
     else
       themed
@@ -34,11 +36,17 @@ defmodule Escalated.Services.Newsletter.Renderer do
 
   @doc "Whether the delivery's HTML has a link to exactly `url`."
   def links_to?(url, delivery, newsletter, contact, template) do
-    html = render_untracked(delivery, newsletter, contact, template)
+    delivery |> render_untracked(newsletter, contact, template) |> any_link?(&(&1 == url))
+  end
 
+  defp has_tracked_link?(html, own) do
+    any_link?(html, &(scheme(&1) in ["http", "https"] and not String.starts_with?(&1, own)))
+  end
+
+  defp any_link?(html, fun) do
     link_pattern()
     |> Regex.scan(html, capture: :all_but_first)
-    |> Enum.any?(fn [_prefix, _quote, href] -> href == url end)
+    |> Enum.any?(fn [_prefix, _quote, href] -> fun.(href) end)
   end
 
   defp render_untracked(delivery, newsletter, contact, template) do
@@ -138,9 +146,7 @@ defmodule Escalated.Services.Newsletter.Renderer do
   defp link_pattern, do: ~r/(<a\s[^>]*\bhref=)("|')(.*?)\2/i
 
   # `key` signs the tracked links; nil leaves them direct.
-  defp rewrite_links(html, delivery, key) do
-    own = [unsubscribe_url(delivery), view_in_browser_url(delivery)]
-
+  defp rewrite_links(html, delivery, own, key) do
     Regex.replace(link_pattern(), html, fn full, prefix, quote, href ->
       rewrite_one_link(full, prefix, quote, href, own, {delivery, key})
     end)
@@ -152,10 +158,11 @@ defmodule Escalated.Services.Newsletter.Renderer do
     if String.starts_with?(href, "#") do
       full
     else
-      scheme = href |> String.split(":", parts: 2) |> hd() |> String.downcase()
-      classify_and_rewrite(full, prefix, quote, href, scheme, own, tracking)
+      classify_and_rewrite(full, prefix, quote, href, scheme(href), own, tracking)
     end
   end
+
+  defp scheme(href), do: href |> String.split(":", parts: 2) |> hd() |> String.downcase()
 
   defp classify_and_rewrite(_full, prefix, quote, _href, scheme, _own, _tracking)
        when scheme not in @allowed_schemes,

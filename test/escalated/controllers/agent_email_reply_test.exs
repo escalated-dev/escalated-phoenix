@@ -417,6 +417,21 @@ defmodule Escalated.Controllers.AgentEmailReplyTest do
     assert [%{author_id: ^id}] = all_replies()
   end
 
+  test "staff known from a resolver with only id and roles can answer their mail", ctx do
+    id = ctx.agent.id
+    Application.put_env(:escalated, :access_user_resolver, &%{id: &1, is_agent: true})
+
+    Escalated.Notifications.notify("ticket.assigned", %{ticket: ctx.ticket, agent_id: id})
+    assert [%{to: "dana@example.com", reply_to: address}] = mails()
+    assert address == agent_address(ctx.ticket, ctx.agent)
+
+    assert deliver(agent_email(address))["status"] == "matched"
+    assert [%{author_id: ^id}] = all_replies()
+
+    other = agent_email(address, %{from_email: "someone@example.com"})
+    assert deliver(other)["reason"] == "sender_mismatch"
+  end
+
   test "rejects a reply from someone who is no longer staff", ctx do
     ctx.agent |> Ecto.Changeset.change(is_agent: false) |> HostTestRepo.update!()
 
