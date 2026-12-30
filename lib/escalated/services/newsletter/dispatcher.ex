@@ -46,31 +46,7 @@ defmodule Escalated.Services.Newsletter.Dispatcher do
       claim_count = min(batch_size, allowance)
       now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-      claimed =
-        Escalated.repo().transaction(fn repo ->
-          pending =
-            from(d in NewsletterDelivery,
-              where:
-                d.status == "pending" and
-                  (is_nil(d.next_attempt_at) or d.next_attempt_at <= ^now),
-              order_by: [asc: d.id],
-              limit: ^claim_count
-            )
-            |> repo.all()
-
-          ids = Enum.map(pending, & &1.id)
-
-          if ids != [] do
-            from(d in NewsletterDelivery, where: d.id in ^ids)
-            |> repo.update_all(set: [status: "queued", claimed_at: now])
-          end
-
-          pending
-        end)
-        |> case do
-          {:ok, rows} -> rows
-          _ -> []
-        end
+      claimed = claim(claim_count, now)
 
       if claimed != [] do
         RateLimit.increment(length(claimed))
@@ -79,13 +55,39 @@ defmodule Escalated.Services.Newsletter.Dispatcher do
     end
   end
 
-  defp dispatch_one(delivery) do
+  # The ids of the deliveries this run may send. Each is taken with its own
+  # conditional UPDATE, so of two runs that listed it, one sends it. A paused
+  # newsletter's deliveries stay pending.
+  defp claim(count, now) do
+    repo = Escalated.repo()
+
+    due =
+      from(d in NewsletterDelivery,
+        where: d.status == "pending" and (is_nil(d.next_attempt_at) or d.next_attempt_at <= ^now)
+      )
+
+    from(d in due,
+      join: n in Newsletter,
+      on: n.id == d.newsletter_id,
+      where: n.status == "sending",
+      order_by: [asc: d.id],
+      limit: ^count,
+      select: d.id
+    )
+    |> repo.all()
+    |> Enum.filter(fn id ->
+      query = from(d in due, where: d.id == ^id)
+      match?({1, _}, repo.update_all(query, set: [status: "queued", claimed_at: now]))
+    end)
+  end
+
+  defp dispatch_one(delivery_id) do
     repo = Escalated.repo()
 
     full =
       repo.one(
         from(d in NewsletterDelivery,
-          where: d.id == ^delivery.id,
+          where: d.id == ^delivery_id,
           preload: []
         )
       )

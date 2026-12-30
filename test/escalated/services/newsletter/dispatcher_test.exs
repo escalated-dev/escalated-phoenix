@@ -130,6 +130,45 @@ defmodule Escalated.Services.Newsletter.DispatcherTest do
     assert repo.get!(Newsletter, newsletter.id).status == "paused"
   end
 
+  test "a paused newsletter is not sent", %{repo: repo, sent_counter: sent_counter} do
+    newsletter = setup_campaign!(repo, 1)
+
+    repo.update_all(from(n in Newsletter, where: n.id == ^newsletter.id), set: [status: "paused"])
+
+    Dispatcher.dispatch_batch()
+
+    assert repo.one!(NewsletterDelivery).status == "pending"
+    assert :atomics.get(sent_counter, 1) == 0
+  end
+
+  test "overlapping runs send a delivery once", %{repo: repo, sent_counter: sent_counter} do
+    setup_campaign!(repo, 1)
+    source = NewsletterDelivery.__schema__(:source)
+    test = self()
+
+    # A second run, right after the first one listed the pending deliveries.
+    :telemetry.attach(
+      "overlapping-run",
+      repo.config()[:telemetry_prefix] ++ [:query],
+      fn _, _, meta, _ ->
+        if self() == test and meta.source == source and meta.query =~ ~r/^SELECT/ do
+          :telemetry.detach("overlapping-run")
+          Dispatcher.dispatch_batch()
+          send(test, :overlapped)
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("overlapping-run") end)
+
+    Dispatcher.dispatch_batch()
+
+    assert_received :overlapped
+    assert repo.one!(NewsletterDelivery).status == "sent"
+    assert :atomics.get(sent_counter, 1) == 1
+  end
+
   test "no-op when newsletters disabled", %{repo: repo} do
     newsletter = setup_campaign!(repo, 1)
     Application.put_env(:escalated, :enable_newsletters, false)

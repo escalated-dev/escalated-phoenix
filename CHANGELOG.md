@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - When two agents accept the same waiting chat together, one gets it and the other is told it is no longer waiting. The chat and its ticket are assigned together, or neither is.
 - A scheduled newsletter starts once when two dispatch runs overlap, and does not start if it was changed back to a draft in between.
+- A newsletter paused after too many bounces is no longer sent to the remaining recipients. Overlapping dispatch runs send each mail once.
 
 ### Upgrading
 
