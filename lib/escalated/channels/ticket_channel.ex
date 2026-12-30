@@ -18,6 +18,11 @@ defmodule Escalated.Channels.TicketChannel do
   With merchant tenancy enabled the authenticated host socket must assign
   `:escalated_tenant_id`. Topics use `Escalated.Tenancy.topic/1`; legacy topics
   are refused. Membership and topic access are checked again before delivery.
+
+  While two-factor authentication is on, staff who still have to enrol are
+  refused the staff topics. To refuse staff who have not passed the challenge
+  too, assign the session in the host socket's `connect/3` as
+  `:escalated_session` (see `docs/access-control.md`).
   """
   use Phoenix.Channel
 
@@ -25,71 +30,57 @@ defmodule Escalated.Channels.TicketChannel do
   alias Escalated.Schemas.Ticket
 
   @impl true
-  def join(topic, params, socket) do
+  def join(topic, _params, socket) do
     TenantSocket.run(
       socket,
       fn ->
-        topic
-        |> TenantSocket.canonical_topic()
-        |> do_join(params, socket)
-        |> TenantSocket.remember(topic)
+        case topic |> TenantSocket.canonical_topic() |> access(socket) do
+          {:error, reason} -> {:error, %{reason: reason}}
+          _ -> TenantSocket.remember({:ok, socket}, topic)
+        end
       end,
       {:error, %{reason: "unauthorized"}}
     )
   end
 
-  defp do_join("escalated:tickets", _params, socket) do
-    if authorized_agent?(socket) do
-      {:ok, socket}
-    else
-      {:error, %{reason: "unauthorized"}}
+  # Who the socket is to the topic: `:agent`, `:requester` or an error.
+  defp access("escalated:tickets", socket) do
+    if authorized_agent?(socket), do: :agent, else: {:error, "unauthorized"}
+  end
+
+  # Allow agents and the ticket's requester. Being signed in is not enough:
+  # the topic carries every event for the ticket.
+  defp access("escalated:ticket:" <> ticket_id, socket) do
+    scoped? = Escalated.Tenancy.enabled?() or Escalated.TicketVisibility.enabled?()
+    ticket = if scoped?, do: find_ticket(ticket_id)
+
+    cond do
+      scoped? and is_nil(ticket) -> {:error, "unauthorized"}
+      authorized_agent?(socket) -> :agent
+      requester?(ticket || find_ticket(ticket_id), socket) -> :requester
+      true -> {:error, "unauthorized"}
     end
   end
 
-  defp do_join("escalated:ticket:" <> ticket_id, _params, socket) do
-    # Allow agents and the ticket's requester. Being signed in is not enough:
-    # the topic carries every event for the ticket.
-    if Escalated.Tenancy.enabled?() or Escalated.TicketVisibility.enabled?() do
-      with %Ticket{} = ticket <- find_ticket(ticket_id),
-           true <-
-             authorized_agent?(socket) or requester_ticket?(ticket, socket.assigns[:current_user]) do
-        {:ok, socket}
-      else
-        _ -> {:error, %{reason: "unauthorized"}}
-      end
-    else
-      if authorized_agent?(socket) || requester?(ticket_id, socket.assigns[:current_user]),
-        do: {:ok, socket},
-        else: {:error, %{reason: "unauthorized"}}
-    end
+  defp access("escalated:agent:" <> agent_id, socket) do
+    own? = to_string(Escalated.TicketAccess.user_id(socket.assigns[:current_user])) == agent_id
+    if own? and authorized_agent?(socket), do: :agent, else: {:error, "unauthorized"}
   end
 
-  defp do_join("escalated:agent:" <> agent_id, _params, socket) do
-    user = socket.assigns[:current_user]
-
-    if authorized_agent?(socket) && to_string(Map.get(user, :id, Map.get(user, "id"))) == agent_id do
-      {:ok, socket}
-    else
-      {:error, %{reason: "unauthorized"}}
-    end
-  end
-
-  defp do_join(_topic, _params, _socket) do
-    {:error, %{reason: "invalid topic"}}
-  end
+  defp access(_topic, _socket), do: {:error, "invalid topic"}
 
   @impl true
   def handle_in(_event, _payload, socket) do
-    deliver(socket, fn -> {:noreply, socket} end)
+    deliver(socket, fn _access -> {:noreply, socket} end)
   end
 
   @impl true
   def handle_info(%{event: event, payload: payload}, socket) do
-    deliver(socket, fn ->
-      if authorized_agent?(socket) do
+    deliver(socket, fn access ->
+      if access == :agent do
         if TenantSocket.visible_payload?(payload), do: push(socket, event, payload)
       else
-        case customer_payload(event, payload) do
+        case customer_payload(event, payload, socket.assigns[:current_user]) do
           {:ok, safe} -> push(socket, event, safe)
           :skip -> :ok
         end
@@ -103,32 +94,23 @@ defmodule Escalated.Channels.TicketChannel do
     TenantSocket.run(
       socket,
       fn ->
-        if joined_access?(socket),
-          do: callback.(),
-          else: {:stop, :normal, socket}
+        topic = socket |> TenantSocket.joined_topic() |> TenantSocket.canonical_topic()
+
+        case access(topic, socket) do
+          {:error, _} -> {:stop, :normal, socket}
+          access -> callback.(access)
+        end
       end,
       {:stop, :normal, socket}
     )
   end
 
-  defp joined_access?(socket) do
-    topic = socket |> TenantSocket.joined_topic() |> TenantSocket.canonical_topic()
-    match?({:ok, _}, do_join(topic, %{}, socket))
-  end
-
   # Private
 
-  # True when `user` requested the ticket the topic names. A topic id that is
-  # not a number, or names no ticket, names no requester. Ids are compared as
-  # strings: the column follows :user_key_type, the host's id its own schema.
-  defp requester?(_ticket_id, user) when not is_map(user), do: false
-
-  defp requester?(ticket_id, user) do
-    case find_ticket(ticket_id) do
-      %Ticket{} = ticket -> requester_ticket?(ticket, user)
-      _ -> false
-    end
-  end
+  # True when the socket's user requested the ticket the topic names. A topic
+  # id that is not a number, or names no ticket, names no requester.
+  defp requester?(ticket, socket),
+    do: Escalated.TicketAccess.requester?(ticket, socket.assigns[:current_user])
 
   defp find_ticket(ticket_id) do
     with {id, ""} when id > 0 and id <= 9_223_372_036_854_775_807 <- Integer.parse(ticket_id),
@@ -140,25 +122,26 @@ defmodule Escalated.Channels.TicketChannel do
     end
   end
 
-  defp requester_ticket?(ticket, user), do: Escalated.TicketAccess.requester?(ticket, user)
-
   # Generic ticket events include internal notes and host-defined action data.
   # Requesters get only the small public update contract, never raw payloads.
-  defp customer_payload("ticket:reply_added", %{is_internal: false} = payload),
-    do: {:ok, Map.take(payload, [:ticket_id, :reference, :reply_id, :author_id])}
+  # The author of a reply is named only to themselves, never a staff id.
+  defp customer_payload("ticket:reply_added", %{is_internal: false} = payload, user) do
+    own = to_string(Escalated.TicketAccess.user_id(user))
+    safe = Map.take(payload, [:ticket_id, :reference, :reply_id, :author_id])
 
-  defp customer_payload("ticket:status_changed", payload) when is_map(payload),
+    {:ok, Map.replace_lazy(safe, :author_id, &if(to_string(&1) == own, do: &1))}
+  end
+
+  defp customer_payload("ticket:status_changed", payload, _user) when is_map(payload),
     do: {:ok, Map.take(payload, [:ticket_id, :reference, :from, :to])}
 
-  defp customer_payload("ticket:priority_changed", payload) when is_map(payload),
+  defp customer_payload("ticket:priority_changed", payload, _user) when is_map(payload),
     do: {:ok, Map.take(payload, [:ticket_id, :reference, :from, :to])}
 
-  defp customer_payload("ticket:created", payload) when is_map(payload),
+  defp customer_payload("ticket:created", payload, _user) when is_map(payload),
     do: {:ok, Map.take(payload, [:ticket_id, :reference, :subject, :status, :priority])}
 
-  defp customer_payload(_, _), do: :skip
+  defp customer_payload(_, _, _), do: :skip
 
-  defp authorized_agent?(socket) do
-    Escalated.Permissions.agent?(TenantSocket.current_user(socket))
-  end
+  defp authorized_agent?(socket), do: TenantSocket.agent?(socket)
 end

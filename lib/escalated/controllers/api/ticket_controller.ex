@@ -163,12 +163,8 @@ defmodule Escalated.Controllers.Api.TicketController do
   def apply_macro(conn, _), do: invalid(conn, "macro_id")
 
   defp allowed?(ticket, macro, user) do
-    grants = Permissions.staff_grants(user)
-
-    Enum.all?(macro.actions, fn action ->
-      slug = permission(action)
-      valid_action?(ticket, action) and (is_nil(grants) or slug in grants)
-    end)
+    Enum.all?(macro.actions, &valid_action?(ticket, &1)) and
+      is_nil(MacroService.missing_grant(macro, Permissions.staff_grants(user)))
   end
 
   defp valid_action?(ticket, %{"type" => "assign", "value" => value}),
@@ -179,21 +175,6 @@ defmodule Escalated.Controllers.Api.TicketController do
        do: false
 
   defp valid_action?(_, _), do: true
-
-  defp permission(%{"type" => "assign"}), do: "ticket.assign"
-  defp permission(%{"type" => "add_note"}), do: "reply.create_internal"
-
-  defp permission(%{"type" => type}) when type in ["add_reply", "insert_canned_reply"],
-    do: "reply.create"
-
-  defp permission(%{"type" => type, "value" => value})
-       when type in ["set_status", "change_status"] do
-    if value in Escalated.RoutePermissions.closing_statuses(),
-      do: "ticket.close",
-      else: "ticket.edit"
-  end
-
-  defp permission(_), do: "ticket.edit"
 
   def show(conn, %{"reference" => reference}) do
     repo = Escalated.repo()
@@ -222,14 +203,14 @@ defmodule Escalated.Controllers.Api.TicketController do
          true <- TicketActionRegistry.enabled?(action, ticket, user) || :disabled do
       TicketService.reply(ticket, %{
         body: ~s(Custom action "#{action_key}" was triggered.),
-        author_id: user && user.id,
+        author_id: Escalated.TicketAccess.user_id(user),
         is_internal: true
       })
 
       Escalated.Broadcasting.custom_action_triggered(
         ticket,
         action_key,
-        user && user.id,
+        Escalated.TicketAccess.user_id(user),
         Map.get(params, "payload", %{}),
         TicketActionRegistry.metadata(action, ticket, user)
       )

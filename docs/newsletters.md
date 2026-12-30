@@ -28,3 +28,24 @@ The package ships:
 - `priv/templates/newsletter_themes/{default,branded}.html.eex` — starter themes
 
 Follow-up PR: planner / dispatcher / tracker services using the host's Repo, plus router controllers.
+
+## Click tracking
+
+Links in a newsletter go through `/escalated/n/c/:token`, which redirects only
+to links that were in the mail. Each one is signed with a key that is created on
+first use and kept in the settings table (`newsletter.click_key`), so there is
+nothing to configure. If you delete that row, links in mail already sent are
+treated as unsigned.
+
+An unsigned link, from mail sent before links were signed, still works while its
+newsletter, contact and content are unchanged. A template edited after the mail
+was sent counts as changed. Any other link shows a small page that points to the
+newsletter in the browser.
+
+Previews, test mails and the "view in browser" page have direct links, so clicks
+there are not counted.
+
+## Editing
+
+Drafts and scheduled newsletters can be edited. Changing a scheduled one needs
+`newsletters.send`, since it goes out as it stands.

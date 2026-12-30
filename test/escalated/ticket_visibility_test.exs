@@ -64,7 +64,10 @@ defmodule Escalated.TicketVisibilityTest do
 
     # Only online agents get chats (their own status).
     for id <- [900, 901] do
-      Escalated.repo().insert!(%Escalated.Schemas.AgentProfile{user_id: id, chat_status: "online"})
+      Escalated.repo().insert!(%Escalated.Schemas.AgentProfile{
+        user_id: id,
+        chat_status: "online"
+      })
     end
 
     assert {:ok, 900} =
@@ -72,6 +75,23 @@ defmodule Escalated.TicketVisibilityTest do
 
     assert {:ok, nil} =
              Escalated.Services.ChatRoutingService.find_available_agent(c.b.id, c.hidden)
+  end
+
+  test "a waiting chat is accepted once while visibility is on", c do
+    alias Escalated.Schemas.ChatSession
+    alias Escalated.Services.ChatSessionService
+
+    repo = Escalated.repo()
+    session = repo.insert!(ChatSession.changeset(%ChatSession{}, %{ticket_id: c.allowed.id}))
+
+    TicketVisibility.with_user(@agent, fn ->
+      assert {:ok, %{status: "active", agent_id: 900}} =
+               ChatSessionService.assign_agent(session, 900)
+    end)
+
+    assert {:error, :not_waiting} = ChatSessionService.assign_agent(session, 999)
+    assert repo.get!(ChatSession, session.id).agent_id == 900
+    assert repo.get!(Ticket, c.allowed.id).assigned_to == 900
   end
 
   test "department moves complete their activity and restore the requesting actor", c do
@@ -154,7 +174,11 @@ defmodule Escalated.TicketVisibilityTest do
       )
 
     {:ok, allowed} =
-      TicketService.create(%{subject: "Shared Alpha", description: "Visible", department_id: a.id})
+      TicketService.create(%{
+        subject: "Shared Alpha",
+        description: "Visible",
+        department_id: a.id
+      })
 
     {:ok, hidden} =
       TicketService.create(%{subject: "Shared Beta", description: "Hidden", department_id: b.id})

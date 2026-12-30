@@ -129,6 +129,81 @@ defmodule Escalated.TwoFactorEnforcementTest do
 
   # --- Switch off (the default) ----------------------------------------------
 
+  test "staff who owe the second factor cannot join the staff topics" do
+    alias Escalated.Channels.{ChatChannel, TicketChannel}
+    agent = staff!(:agent)
+
+    joined? = fn assigns ->
+      socket = %Phoenix.Socket{assigns: Map.put_new(assigns, :current_user, agent)}
+
+      results = [
+        ChatChannel.join("escalated:chat:queue", %{}, socket),
+        TicketChannel.join("escalated:tickets", %{}, socket)
+      ]
+
+      assert [status] = results |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+      status == :ok
+    end
+
+    assert joined?.(%{})
+
+    # Required and not enrolled yet: refused whatever the host passes on.
+    on!()
+    Application.put_env(:escalated, :two_factor, required: true)
+    refute joined?.(%{})
+
+    # Enrolled: decided by the session the host's connect/3 passes on.
+    %{secret: secret} = enrol!(agent)
+    login = %{"user_token" => "login-1"}
+    refute joined?.(%{escalated_session: login})
+    passed = pass!(agent, secret)
+    assert joined?.(%{escalated_session: passed})
+    refute joined?.(%{escalated_session: Map.put(passed, "user_token", "login-2")})
+    assert joined?.(%{})
+
+    # A host may keep its current user as a map with string keys.
+    string_keyed = %{"id" => agent.id, "is_agent" => true}
+    refute joined?.(%{current_user: string_keyed, escalated_session: login})
+    assert joined?.(%{current_user: string_keyed, escalated_session: passed})
+  end
+
+  test "a realtime event checks the enrolment once, without its secrets" do
+    alias Escalated.Channels.TicketChannel
+    agent = staff!(:agent)
+    enrol!(agent)
+    on!()
+
+    source = TwoFactor.__schema__(:source)
+    test = self()
+
+    :telemetry.attach(
+      "enrolment-queries",
+      repo().config()[:telemetry_prefix] ++ [:query],
+      fn _, _, meta, _ ->
+        if self() == test and meta.source == source, do: send(test, {:enrolment, meta.query})
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("enrolment-queries") end)
+
+    socket = %Phoenix.Socket{
+      assigns: %{current_user: agent},
+      topic: "escalated:tickets",
+      joined: true,
+      transport_pid: self(),
+      serializer: Phoenix.ChannelTest.NoopSerializer
+    }
+
+    event = %{event: "ticket:updated", payload: %{ticket_id: 1}}
+    assert {:noreply, _} = TicketChannel.handle_info(event, socket)
+    assert_received %Phoenix.Socket.Message{event: "ticket:updated"}
+
+    assert_received {:enrolment, query}
+    refute query =~ "secret"
+    refute_received {:enrolment, _}
+  end
+
   test "off: an enrolled user is not challenged and the routes answer 404" do
     refute AccessFeatures.two_factor?()
     admin = staff!(:admin)
@@ -359,6 +434,25 @@ defmodule Escalated.TwoFactorEnforcementTest do
     refute get_session(throttled, "escalated_two_factor_passed")
   end
 
+  test "users with string keys are throttled one by one, not by address" do
+    on!()
+
+    [first, second] =
+      for kind <- [:agent, :admin] do
+        user = staff!(kind)
+        enrol!(user)
+        %{"id" => user.id, "is_agent" => true}
+      end
+
+    attempt = fn user ->
+      req(:post, "/support/two-factor/challenge", user, body: %{"code" => "refused"}).status
+    end
+
+    for _ <- 1..5, do: assert(attempt.(first) in [302, 303])
+    assert attempt.(first) == 429
+    assert attempt.(second) in [302, 303]
+  end
+
   test "a new login is challenged again" do
     on!()
     admin = staff!(:admin)
@@ -548,6 +642,24 @@ defmodule Escalated.TwoFactorEnforcementTest do
       refute get_session(conn, "escalated_two_factor_passed")
       refute TwoFactorService.confirmed_for(ctx.agent)
     end
+  end
+
+  test "a user with string keys can enrol and turn it off again" do
+    on!()
+    agent = staff!(:agent)
+    user = %{"id" => agent.id, "is_agent" => true}
+    path = "/support/admin/settings/two-factor"
+
+    assert redirected_to?(req(:post, path <> "/setup", user), path)
+    {:ok, secret} = Base.decode32(TwoFactorService.pending_for(agent).secret, padding: false)
+
+    confirm = req(:post, path <> "/confirm", user, body: %{"code" => totp(secret)})
+    assert redirected_to?(confirm, path)
+    [code | _] = TwoFactorService.confirmed_for(agent).recovery_codes
+
+    ctx = %{agent: user, session: session(confirm)}
+    assert redirected_to?(disable(ctx, %{"recovery_code" => code}), path)
+    refute TwoFactorService.confirmed_for(agent)
   end
 
   test "disabling without a valid code is refused and keeps the enrolment" do

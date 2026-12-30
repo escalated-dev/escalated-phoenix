@@ -9,9 +9,47 @@ defmodule Escalated.Services.Newsletter.Renderer do
   Stage 3: Optional click rewriting + tracking pixel injection.
   """
 
+  alias Escalated.Services.Newsletter.ClickLink
+
   @allowed_schemes ~w(http https mailto tel)
 
-  def render(delivery, newsletter, contact, template \\ nil) do
+  @doc """
+  The HTML of a delivery. Its links go through click tracking, signed for this
+  delivery. Pass `tracked_links: false` for a page that is not the mail itself
+  (a preview, a test mail, "view in browser"), whose links are then direct.
+  """
+  def render(delivery, newsletter, contact, template \\ nil, opts \\ []) do
+    themed = render_untracked(delivery, newsletter, contact, template)
+
+    if tracking_enabled?() do
+      own = [unsubscribe_url(delivery), view_in_browser_url(delivery)]
+      sign? = Keyword.get(opts, :tracked_links, true) and has_tracked_link?(themed, own)
+      key = if sign?, do: ClickLink.key!()
+
+      themed
+      |> rewrite_links(delivery, own, key)
+      |> inject_pixel(delivery)
+    else
+      themed
+    end
+  end
+
+  @doc "Whether the delivery's HTML has a link to exactly `url`."
+  def links_to?(url, delivery, newsletter, contact, template) do
+    delivery |> render_untracked(newsletter, contact, template) |> any_link?(&(&1 == url))
+  end
+
+  defp has_tracked_link?(html, own) do
+    any_link?(html, &(scheme(&1) in ["http", "https"] and not String.starts_with?(&1, own)))
+  end
+
+  defp any_link?(html, fun) do
+    link_pattern()
+    |> Regex.scan(html, capture: :all_but_first)
+    |> Enum.any?(fn [_prefix, _quote, href] -> fun.(href) end)
+  end
+
+  defp render_untracked(delivery, newsletter, contact, template) do
     body_md = newsletter.body_markdown || (template && template.body_markdown) || ""
     theme_slug = newsletter.theme || (template && template.theme) || default_theme()
 
@@ -20,22 +58,13 @@ defmodule Escalated.Services.Newsletter.Renderer do
       |> markdown_to_html()
       |> resolve_merge_fields(contact, delivery)
 
-    themed =
-      render_theme(theme_slug, %{
-        subject: newsletter.subject,
-        body: body,
-        unsubscribe_url: unsubscribe_url(delivery),
-        view_in_browser_url: view_in_browser_url(delivery),
-        brand: brand()
-      })
-
-    if tracking_enabled?() do
-      themed
-      |> rewrite_links(delivery)
-      |> inject_pixel(delivery)
-    else
-      themed
-    end
+    render_theme(theme_slug, %{
+      subject: newsletter.subject,
+      body: body,
+      unsubscribe_url: unsubscribe_url(delivery),
+      view_in_browser_url: view_in_browser_url(delivery),
+      brand: brand()
+    })
   end
 
   def unsubscribe_url(delivery), do: "#{base_url()}/escalated/n/u/#{delivery.tracking_token}"
@@ -114,40 +143,43 @@ defmodule Escalated.Services.Newsletter.Renderer do
       Application.app_dir(:escalated, "priv/templates/newsletter_themes")
   end
 
-  defp rewrite_links(html, delivery) do
-    unsub = unsubscribe_url(delivery)
-    view = view_in_browser_url(delivery)
+  defp link_pattern, do: ~r/(<a\s[^>]*\bhref=)("|')(.*?)\2/i
 
-    Regex.replace(~r/(<a\s[^>]*\bhref=)("|')(.*?)\2/i, html, fn full, prefix, quote, href ->
-      rewrite_one_link(full, prefix, quote, href, unsub, view, delivery)
+  # `key` signs the tracked links; nil leaves them direct.
+  defp rewrite_links(html, delivery, own, key) do
+    Regex.replace(link_pattern(), html, fn full, prefix, quote, href ->
+      rewrite_one_link(full, prefix, quote, href, own, {delivery, key})
     end)
   end
 
-  defp rewrite_one_link(full, _prefix, _quote, "", _unsub, _view, _delivery), do: full
+  defp rewrite_one_link(full, _prefix, _quote, "", _own, _tracking), do: full
 
-  defp rewrite_one_link(full, prefix, quote, href, unsub, view, delivery) do
+  defp rewrite_one_link(full, prefix, quote, href, own, tracking) do
     if String.starts_with?(href, "#") do
       full
     else
-      scheme = href |> String.split(":", parts: 2) |> hd() |> String.downcase()
-      classify_and_rewrite(full, prefix, quote, href, scheme, unsub, view, delivery)
+      classify_and_rewrite(full, prefix, quote, href, scheme(href), own, tracking)
     end
   end
 
-  defp classify_and_rewrite(_full, prefix, quote, _href, scheme, _unsub, _view, _delivery)
+  defp scheme(href), do: href |> String.split(":", parts: 2) |> hd() |> String.downcase()
+
+  defp classify_and_rewrite(_full, prefix, quote, _href, scheme, _own, _tracking)
        when scheme not in @allowed_schemes,
        do: "#{prefix}#{quote}##{quote}"
 
-  defp classify_and_rewrite(full, _prefix, _quote, _href, scheme, _unsub, _view, _delivery)
+  defp classify_and_rewrite(full, _prefix, _quote, _href, scheme, _own, _tracking)
        when scheme in ["mailto", "tel"],
        do: full
 
-  defp classify_and_rewrite(full, prefix, quote, href, _scheme, unsub, view, delivery) do
-    if String.starts_with?(href, unsub) or String.starts_with?(href, view) do
+  defp classify_and_rewrite(full, prefix, quote, href, _scheme, own, {delivery, key}) do
+    if is_nil(key) or String.starts_with?(href, own) do
       full
     else
+      token = delivery.tracking_token
       encoded = Base.url_encode64(href, padding: false)
-      tracked = "#{base_url()}/escalated/n/c/#{delivery.tracking_token}?u=#{encoded}"
+      signature = ClickLink.sign(key, token, href)
+      tracked = "#{base_url()}/escalated/n/c/#{token}?u=#{encoded}&amp;s=#{signature}"
       "#{prefix}#{quote}#{tracked}#{quote}"
     end
   end

@@ -63,10 +63,26 @@ defmodule Escalated.TicketVisibility do
 
   def load_user(id) do
     case Escalated.config(:access_user_resolver) do
-      fun when is_function(fun, 1) -> fun.(id)
+      fun when is_function(fun, 1) -> id |> host_key() |> fun.()
       _ -> Escalated.user_repo().get(Escalated.user_schema(), id)
     end
     |> same_user(id)
+  end
+
+  # An id from an address or a string column, as the type of the host's own key.
+  defp host_key(nil), do: nil
+
+  defp host_key(id) do
+    schema = Escalated.config(:user_schema)
+
+    with true <- not is_nil(schema) and Code.ensure_loaded?(schema),
+         true <- function_exported?(schema, :__schema__, 2),
+         type when not is_nil(type) <- schema.__schema__(:type, :id),
+         {:ok, key} when not is_nil(key) <- Ecto.Type.cast(type, to_string(id)) do
+      key
+    else
+      _ -> id
+    end
   end
 
   defp same_user(user, id) do

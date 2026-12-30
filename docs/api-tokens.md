@@ -33,6 +33,8 @@ tenant-owned `api_tokens` table on SQLite, PostgreSQL and MySQL.
 - Each token belongs to an agent (a host user who passes the agent check) and
   carries abilities: `agent`, `admin`, or `*` for both. The ticket API needs
   `agent` (or `*`).
+- With roles & permissions on, you cannot create a token for someone who has a
+  permission you lack, or add abilities to their token.
 - A token can expire after 1 to 365 days, or never.
 - `last_used_at` and `last_used_ip` are recorded at most every five minutes.
 - Admins can rename a token, change its abilities, or revoke (delete) it.

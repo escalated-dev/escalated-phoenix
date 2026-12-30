@@ -61,13 +61,16 @@ defmodule Escalated.Services.ChatSessionService do
   defp activate_guest_session(ticket, session) do
     announce("chat.started", session, ticket)
 
-    assigned =
+    session =
       with {:ok, agent_id} when not is_nil(agent_id) <-
              ChatRoutingService.find_available_agent(ticket.department_id, ticket),
-           {:ok, assigned} <- assign_agent(session, agent_id),
-           do: assigned
+           {:ok, assigned} <- assign_agent(session, agent_id) do
+        assigned
+      else
+        # Nobody is free, or someone accepted it first.
+        _ -> Escalated.repo().get!(ChatSession, session.id)
+      end
 
-    session = if match?(%ChatSession{}, assigned), do: assigned, else: session
     broadcast_session_started(ticket, session)
     session
   end
@@ -108,7 +111,13 @@ defmodule Escalated.Services.ChatSessionService do
       # Attempt auto-routing
       case ChatRoutingService.find_available_agent(ticket.department_id, ticket) do
         {:ok, agent_id} when not is_nil(agent_id) ->
-          {:ok, session} = assign_agent(session, agent_id)
+          session =
+            case assign_agent(session, agent_id) do
+              {:ok, assigned} -> assigned
+              # Someone accepted it first, or it stays in the queue.
+              {:error, _} -> repo.get!(ChatSession, session.id)
+            end
+
           broadcast_session_started(ticket, session)
           {:ok, ticket, session}
 
@@ -120,36 +129,31 @@ defmodule Escalated.Services.ChatSessionService do
   end
 
   @doc """
-  Assigns an agent to a waiting chat session.
+  Assigns an agent to a waiting chat session. Of two agents taking the same
+  waiting chat together, one gets it; the other gets `{:error, :not_waiting}`.
   """
   def assign_agent(session, agent_id) do
     Escalated.TicketVisibility.assert_record!(session)
     repo = Escalated.repo()
-    ticket = repo.get!(Ticket, session.ticket_id)
+    attrs = %{agent_id: agent_id, agent_joined_at: DateTime.utc_now()}
 
-    if not Escalated.TicketVisibility.can_assign?(ticket, agent_id),
-      do: Escalated.TicketVisibility.deny!()
+    # The chat and its ticket are assigned together, or neither is.
+    claimed =
+      repo.transaction(fn ->
+        with :ok <- take(session),
+             ticket = locked_ticket(session.ticket_id),
+             :ok <- check_assignable(ticket, agent_id),
+             current = repo.get!(ChatSession, session.id),
+             {:ok, updated} <- repo.update(ChatSession.changeset(current, attrs)),
+             {:ok, assigned} <- repo.update(Ticket.changeset(ticket, %{assigned_to: agent_id})) do
+          {updated, assigned}
+        else
+          {:error, error} -> repo.rollback(error)
+        end
+      end)
 
-    now = DateTime.utc_now()
-
-    session
-    |> ChatSession.changeset(%{
-      status: "active",
-      agent_id: agent_id,
-      agent_joined_at: now
-    })
-    |> repo.update()
-    |> case do
-      {:ok, updated} ->
-        # Also assign the ticket
-        ticket = repo.get!(Ticket, updated.ticket_id)
-
-        ticket =
-          case ticket |> Ticket.changeset(%{assigned_to: agent_id}) |> repo.update() do
-            {:ok, assigned} -> assigned
-            _ -> ticket
-          end
-
+    case claimed do
+      {:ok, {updated, ticket}} ->
         announce("chat.assigned", updated, ticket)
 
         Broadcasting.broadcast_chat_event("chat:agent_joined", %{
@@ -257,7 +261,9 @@ defmodule Escalated.Services.ChatSessionService do
          {:ok, assigned} <- assign_agent(session, agent_id) do
       assigned
     else
-      _ -> session
+      # Someone accepted it first, or it stays in the queue, perhaps of a
+      # department the agent who transferred it cannot see.
+      _ -> Escalated.repo().get(ChatSession, session.id) || session
     end
   end
 
@@ -474,6 +480,35 @@ defmodule Escalated.Services.ChatSessionService do
   def idle_after_minutes, do: Escalated.config(:chat_idle_after_minutes, 30)
 
   # Private
+
+  # Takes a waiting session in one conditional UPDATE, so only one agent can.
+  # It sets the status only: tenancy and ticket visibility check the agent when
+  # the record is updated, and refuse a bulk change of it.
+  defp take(session) do
+    query = from(s in ChatSession.waiting(), where: s.id == ^session.id)
+
+    case Escalated.repo().update_all(query, set: [status: "active"]) do
+      {1, _} -> :ok
+      _ -> {:error, :not_waiting}
+    end
+  end
+
+  # The ticket as it is now, held until the transaction ends by a write that
+  # changes nothing: SQLite has no row locks.
+  defp locked_ticket(id) do
+    repo = Escalated.repo()
+
+    query = from(t in Ticket, where: t.id == ^id)
+    repo.update_all(query, set: [status: dynamic([t], t.status)])
+
+    repo.get!(Ticket, id)
+  end
+
+  defp check_assignable(ticket, agent_id) do
+    if Escalated.TicketVisibility.can_assign?(ticket, agent_id),
+      do: :ok,
+      else: Escalated.TicketVisibility.deny!()
+  end
 
   # Moves one session out of `query` to `status` in a single conditional
   # UPDATE. Only the run whose UPDATE changes the row goes on to end the chat,

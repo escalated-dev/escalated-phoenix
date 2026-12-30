@@ -43,49 +43,49 @@ defmodule Escalated.Services.Newsletter.Dispatcher do
     allowance = max(0, rate_limit - RateLimit.sent_this_minute())
 
     if allowance > 0 do
-      claim_count = min(batch_size, allowance)
-      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      ids =
+        from([d] in due(),
+          order_by: [asc: d.id],
+          limit: ^min(batch_size, allowance),
+          select: d.id
+        )
+        |> Escalated.repo().all()
 
-      claimed =
-        Escalated.repo().transaction(fn repo ->
-          pending =
-            from(d in NewsletterDelivery,
-              where:
-                d.status == "pending" and
-                  (is_nil(d.next_attempt_at) or d.next_attempt_at <= ^now),
-              order_by: [asc: d.id],
-              limit: ^claim_count
-            )
-            |> repo.all()
-
-          ids = Enum.map(pending, & &1.id)
-
-          if ids != [] do
-            from(d in NewsletterDelivery, where: d.id in ^ids)
-            |> repo.update_all(set: [status: "queued", claimed_at: now])
-          end
-
-          pending
-        end)
-        |> case do
-          {:ok, rows} -> rows
-          _ -> []
-        end
-
-      if claimed != [] do
-        RateLimit.increment(length(claimed))
-        Enum.each(claimed, &dispatch_one/1)
+      # Overlapping runs share the rate limit, so it is checked again.
+      for id <- ids, RateLimit.sent_this_minute() < rate_limit, claim(id) do
+        RateLimit.increment(1)
+        dispatch_one(id)
       end
     end
   end
 
-  defp dispatch_one(delivery) do
+  # Pending deliveries that may go out now. A paused newsletter's stay pending.
+  defp due do
+    now = utc_now()
+
+    from(d in NewsletterDelivery,
+      join: n in Newsletter,
+      on: n.id == d.newsletter_id,
+      where: n.status == "sending" and d.status == "pending",
+      where: is_nil(d.next_attempt_at) or d.next_attempt_at <= ^now
+    )
+  end
+
+  # Takes one delivery just before it is mailed, in one conditional UPDATE: of
+  # two runs that listed it, one sends it.
+  defp claim(id) do
+    query = from([d] in due(), where: d.id == ^id)
+    updates = [set: [status: "queued", claimed_at: utc_now()]]
+    match?({1, _}, Escalated.repo().update_all(query, updates))
+  end
+
+  defp dispatch_one(delivery_id) do
     repo = Escalated.repo()
 
     full =
       repo.one(
         from(d in NewsletterDelivery,
-          where: d.id == ^delivery.id,
+          where: d.id == ^delivery_id,
           preload: []
         )
       )

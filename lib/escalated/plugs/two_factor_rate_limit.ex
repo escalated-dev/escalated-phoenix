@@ -22,9 +22,9 @@ defmodule Escalated.Plugs.TwoFactorRateLimit do
 
     if PublicRateLimit.valid_config?(config) do
       key =
-        case conn.assigns[:current_user] do
-          %{id: id} when not is_nil(id) -> {:user, to_string(id)}
-          _ -> {:ip, Escalated.RateLimiter.client_key(conn.remote_ip)}
+        case Escalated.TicketAccess.user_id(conn.assigns[:current_user]) do
+          nil -> {:ip, Escalated.RateLimiter.client_key(conn.remote_ip)}
+          id -> {:user, to_string(id)}
         end
 
       PublicRateLimit.enforce(conn, [

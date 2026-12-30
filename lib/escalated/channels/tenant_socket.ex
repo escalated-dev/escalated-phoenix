@@ -1,6 +1,7 @@
 defmodule Escalated.Channels.TenantSocket do
   @moduledoc false
 
+  alias Escalated.Services.TwoFactorService
   alias Escalated.Tenancy
 
   # The host's authenticated Socket.connect/3 sets this assign. Neither a join
@@ -30,6 +31,30 @@ defmodule Escalated.Channels.TenantSocket do
     if Escalated.TicketVisibility.enabled?(),
       do: Escalated.TicketVisibility.actor().user,
       else: socket.assigns[:current_user]
+  end
+
+  # Staff who may use the staff topics: an agent who owes no second factor. The
+  # host's socket does not run Escalated.Plugs.RequireTwoFactor.
+  def agent?(socket) do
+    user = current_user(socket)
+    Escalated.Permissions.agent?(user) and not two_factor_pending?(socket, user)
+  end
+
+  defp two_factor_pending?(socket, user) do
+    cond do
+      not Escalated.AccessFeatures.two_factor?() ->
+        false
+
+      TwoFactorService.enrolled?(user) ->
+        # Known only when the host's connect/3 passes the session on.
+        case socket.assigns[:escalated_session] do
+          nil -> false
+          session -> not Escalated.TwoFactorSession.passed?(session, user)
+        end
+
+      true ->
+        TwoFactorService.required?()
+    end
   end
 
   def visible_payload?(payload) do

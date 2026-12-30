@@ -32,6 +32,8 @@ defmodule Escalated.NotificationsTest do
     :user_repo,
     :user_schema,
     :agent_check,
+    :access_user_resolver,
+    :visibility,
     :email_domain,
     :email_inbound_secret,
     :from_email,
@@ -233,6 +235,71 @@ defmodule Escalated.NotificationsTest do
         })
 
       assert conn.status == 302
+      assert [%{to: "ali@example.com"}] = mails()
+    end
+
+    test "an assignee who left the staff hears nothing", %{customer: customer, agent: agent} do
+      ticket = ticket!(customer, assigned_to: agent.id)
+      agent |> Ecto.Changeset.change(is_agent: false) |> HostTestRepo.update!()
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert mails() == []
+
+      {:ok, _} = TicketService.reply(ticket, %{body: "Soon", author_id: 999_999})
+      assert Enum.map(mails(), & &1.to) == ["cara@example.com"]
+    end
+
+    test "an assignee whose staff role comes from the host's resolver is told",
+         %{customer: customer, agent: %{id: id} = agent} do
+      ticket = ticket!(customer, assigned_to: id)
+      agent |> Ecto.Changeset.change(is_agent: false) |> HostTestRepo.update!()
+
+      Application.put_env(:escalated, :access_user_resolver, fn
+        ^id -> %{id: id, is_agent: true}
+        _ -> nil
+      end)
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert [%{to: "ali@example.com"}] = mails()
+    end
+
+    test "the host's resolver gets the user's own id with ticket visibility on",
+         %{customer: customer, agent: %{id: id}} do
+      ticket = ticket!(customer, assigned_to: id)
+
+      Application.put_env(:escalated, :access_user_resolver, fn
+        ^id -> %{id: id, is_agent: true, is_admin: true}
+        _ -> nil
+      end)
+
+      Application.put_env(:escalated, :visibility, :department)
+      mails()
+
+      Escalated.Notifications.notify("ticket.assigned", %{ticket: ticket, agent_id: id})
+      assert [%{to: "ali@example.com"}] = mails()
+    end
+
+    test "an assignee the host's resolver no longer calls staff hears nothing",
+         %{customer: customer, agent: %{id: id}} do
+      ticket = ticket!(customer, assigned_to: id)
+      Application.put_env(:escalated, :access_user_resolver, &%{id: &1, is_agent: false})
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert mails() == []
+    end
+
+    test "an assignee who is only an admin is told", %{customer: customer, agent: agent} do
+      ticket = ticket!(customer, assigned_to: agent.id)
+
+      agent
+      |> Ecto.Changeset.change(is_agent: false, is_admin: true)
+      |> HostTestRepo.update!()
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
       assert [%{to: "ali@example.com"}] = mails()
     end
 

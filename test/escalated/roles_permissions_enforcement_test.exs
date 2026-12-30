@@ -12,7 +12,7 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
   import Ecto.Query, only: [from: 2]
 
   alias Escalated.{AccessFeatures, Permissions, RoutePermissions}
-  alias Escalated.Schemas.{Permission, Role, RolePermission, Ticket}
+  alias Escalated.Schemas.{Permission, Role, RolePermission, Ticket, TicketStatus}
   alias Escalated.Services.{ApiTokenService, SettingsService, TicketService}
   alias Escalated.Test.{Router, SharedPropsRouter}
 
@@ -329,7 +329,14 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
 
     editor = staff!(:agent)
     give!(editor, role_with!(["ticket.view", "ticket.edit"]))
-    assert bulk.(editor, "status", "closed").status == 403
+    # A custom status whose slug is a number.
+    status = %{label: "Fixed", slug: "7", category: "solved", color: "#22c55e"}
+    repo().insert!(TicketStatus.changeset(%TicketStatus{}, status))
+
+    for value <- ["closed", ["closed"], "7", 7] do
+      assert bulk.(editor, "status", value).status == 403
+    end
+
     assert bulk.(editor, "assign", other.id).status == 403
     assert redirected?(bulk.(editor, "priority", "urgent"))
 
@@ -366,6 +373,124 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
     assert api(:post, path <> "/macro", plain, %{"macro_id" => macro.id}).status == 403
     assert repo().get!(Ticket, ticket.id).priority == ticket.priority
     assert repo().aggregate(Escalated.Schemas.Reply, :count) == 0
+  end
+
+  test "a macro needs the permission of each of its actions", %{ticket: ticket} do
+    enforce!()
+    macros = ~w(macro.view ticket.view ticket.edit)
+    limited = staff!(:admin)
+    give!(limited, role_with!(macros))
+    full = staff!(:admin)
+
+    all = macros ++ ~w(ticket.assign ticket.close reply.create reply.create_internal)
+    give!(full, role_with!(all))
+
+    # A custom status in the solved category resolves the ticket.
+    status = %{label: "Fixed", slug: "fixed", category: "solved", color: "#22c55e"}
+    repo().insert!(TicketStatus.changeset(%TicketStatus{}, status))
+
+    urls = [
+      &{"/support/agent/tickets/#{ticket.reference}/macro", %{"macro_id" => &1}},
+      &{"/support/admin/tickets/#{ticket.reference}/macro", %{"macro_id" => &1}},
+      &{"/support/agent/tickets/#{ticket.id}/macros/#{&1}/apply", %{}}
+    ]
+
+    macro = fn type, value ->
+      priority = %{"type" => "set_priority", "value" => "urgent"}
+      actions = [priority, %{"type" => type, "value" => value}]
+      repo().insert!(%Escalated.Schemas.Macro{name: type, actions: actions})
+    end
+
+    for {type, value} <- [
+          {"assign", full.id},
+          {"set_status", "closed"},
+          {"set_status", "fixed"},
+          {"add_reply", "Hi"},
+          {"add_note", "Hi"}
+        ],
+        url <- urls do
+      {path, body} = url.(macro.(type, value).id)
+      assert visit(:post, path, limited, body).status == 403, "#{type} #{path}"
+    end
+
+    direct = "/support/agent/tickets/#{ticket.reference}/status"
+    assert visit(:post, direct, limited, %{"status" => "fixed"}).status == 403
+
+    fresh = repo().get!(Ticket, ticket.id)
+    assert {fresh.priority, fresh.assigned_to} == {ticket.priority, nil}
+    assert repo().aggregate(Escalated.Schemas.Reply, :count) == 0
+
+    for url <- urls do
+      {path, body} = url.(macro.("add_note", "Hi").id)
+      assert visit(:post, path, full, body).status in [200, 302, 303], path
+      {path, body} = url.(macro.("set_priority", "high").id)
+      assert visit(:post, path, limited, body).status in [200, 302, 303], path
+    end
+
+    assert repo().aggregate(Escalated.Schemas.Reply, :count) == 3
+  end
+
+  test "another agent's private macro cannot be applied by its id", %{ticket: ticket} do
+    [owner, other] = [staff!(:agent), staff!(:agent)]
+
+    macro =
+      repo().insert!(%Escalated.Schemas.Macro{
+        name: "Private",
+        is_shared: false,
+        created_by: owner.id,
+        actions: [%{"type" => "set_priority", "value" => "urgent"}]
+      })
+
+    path = "/support/agent/tickets/#{ticket.id}/macros/#{macro.id}/apply"
+    assert visit(:post, path, other, %{}).status == 404
+    assert repo().get!(Ticket, ticket.id).priority == ticket.priority
+    assert visit(:post, path, owner, %{}).status == 200
+
+    # A host may keep its current user as a map with string keys.
+    conn =
+      conn(:post, path)
+      |> assign(:current_user, %{"id" => owner.id, "is_agent" => true})
+      |> Escalated.Controllers.Agent.MacroController.apply(%{
+        "ticket_id" => ticket.id,
+        "macro_id" => macro.id
+      })
+
+    assert conn.status == 200
+  end
+
+  test "an API token cannot be made for, or widened to, more than its maker may do" do
+    enforce!()
+    path = "/support/admin/api-tokens"
+    [maker, peer, senior] = [staff!(:admin), staff!(:agent), staff!(:agent)]
+    give!(maker, role_with!(~w(api_token.view api_token.manage ticket.view)))
+    give!(peer, role_with!(~w(ticket.view)))
+    give!(senior, role_with!(~w(ticket.view ticket.delete)))
+
+    create = fn owner ->
+      visit(:post, path, maker, %{
+        "name" => "CI",
+        "user_id" => owner.id,
+        "abilities" => ["agent"]
+      })
+    end
+
+    tokens = fn -> repo().aggregate(Escalated.Schemas.ApiToken, :count) end
+
+    create.(senior)
+    assert tokens.() == 0
+    create.(peer)
+    create.(maker)
+    assert tokens.() == 2
+
+    {:ok, %{token: token}} = ApiTokenService.create(senior.id, "Senior", ["agent"], nil)
+    update = fn body -> visit(:patch, "#{path}/#{token.id}", maker, body) end
+
+    update.(%{"abilities" => ["agent", "admin"]})
+    update.(%{"abilities" => ["*"]})
+    assert ApiTokenService.get(token.id).abilities == ["agent"]
+
+    update.(%{"name" => "Renamed", "abilities" => ["agent"]})
+    assert ApiTokenService.get(token.id).name == "Renamed"
   end
 
   test "the staff macro route answers as staff API contract v1 says", %{ticket: ticket} do

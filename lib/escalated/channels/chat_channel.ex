@@ -20,6 +20,13 @@ defmodule Escalated.Channels.ChatChannel do
   Legacy single-tenant guest users join with a verified guest grant. Agents join
   via their authenticated session. Merchant tenancy requires the host socket's
   trusted `:escalated_tenant_id` assign and an authenticated tenant member.
+
+  While two-factor authentication is on, staff who still have to enrol are
+  refused the staff topics. To refuse staff who have not passed the challenge
+  too, assign the session in the host socket's `connect/3` as
+  `:escalated_session` (see `docs/access-control.md`).
+
+  Guests are not sent the ids of staff.
   """
   use Phoenix.Channel
 
@@ -27,6 +34,8 @@ defmodule Escalated.Channels.ChatChannel do
   alias Escalated.Schemas.Ticket
 
   intercept ["chat:typing"]
+
+  @staff_ids [:agent_id, :from_agent_id, :to_agent_id, :ended_by]
 
   @impl true
   def join(topic, params, socket) do
@@ -85,7 +94,7 @@ defmodule Escalated.Channels.ChatChannel do
   def handle_info(%{event: event, payload: payload}, socket) do
     deliver(socket, fn ->
       if TenantSocket.visible_payload?(payload) or event == "chat:typing",
-        do: push(socket, event, payload)
+        do: push(socket, event, for_audience(payload, socket))
 
       {:noreply, socket}
     end)
@@ -121,9 +130,15 @@ defmodule Escalated.Channels.ChatChannel do
 
   # Private
 
-  defp authorized_agent?(socket) do
-    Escalated.Permissions.agent?(TenantSocket.current_user(socket))
+  # Guests get the events without the ids of the staff behind them.
+  defp for_audience(payload, socket) do
+    if socket.assigns[:escalated_guest_grant],
+      do:
+        Map.new(payload, fn {key, value} -> {key, if(key in @staff_ids, do: nil, else: value)} end),
+      else: payload
   end
+
+  defp authorized_agent?(socket), do: TenantSocket.agent?(socket)
 
   defp valid_guest_token?(%Ticket{id: id}, supplied)
        when is_binary(supplied) and supplied != "" do

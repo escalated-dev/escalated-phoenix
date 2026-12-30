@@ -242,6 +242,13 @@ defmodule Escalated.Controllers.ApiTokenPagesTest do
       assert repo().get!(ApiToken, token.id).abilities == ["agent", "admin"]
     end
 
+    test "abilities are not added to the token of someone who is not staff", ctx do
+      {token, _plain} = token!(ctx.customer)
+
+      visit(:patch, "#{@base}/#{token.id}", ctx.admin, %{"abilities" => ["agent", "admin"]})
+      assert repo().get!(ApiToken, token.id).abilities == ["agent"]
+    end
+
     test "destroy revokes the token, and the API stops accepting it", ctx do
       {token, plain} = token!(ctx.agent)
       assert api(:get, @api, plain).status == 200

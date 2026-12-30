@@ -49,12 +49,12 @@ defmodule Escalated.Controllers.TicketDesk do
 
   defp present_page(%{data: tickets} = page), do: %{page | data: TicketPresenter.rows(tickets)}
 
-  defp queue_extras(conn, "admin") do
-    user = conn.assigns[:current_user]
+  defp current_user_id(conn), do: Escalated.TicketAccess.user_id(conn.assigns[:current_user])
 
+  defp queue_extras(conn, "admin") do
     %{
       agents: UserDirectory.agents(),
-      savedViews: Enum.map(SavedViewService.list_for_user(user.id), &saved_view/1)
+      savedViews: Enum.map(SavedViewService.list_for_user(current_user_id(conn)), &saved_view/1)
     }
   end
 
@@ -62,7 +62,7 @@ defmodule Escalated.Controllers.TicketDesk do
 
   @doc "The props both ticket pages read, apart from the scope-specific ones."
   def show_props(conn, ticket) do
-    user_id = conn.assigns[:current_user].id
+    user_id = current_user_id(conn)
 
     %{
       ticket: TicketPresenter.staff_detail(ticket),
@@ -80,7 +80,7 @@ defmodule Escalated.Controllers.TicketDesk do
   def follow(conn, %{"reference" => reference}, scope) do
     with_ticket(conn, reference, fn ticket ->
       message =
-        case Followers.toggle(ticket.id, conn.assigns[:current_user].id) do
+        case Followers.toggle(ticket.id, current_user_id(conn)) do
           :followed -> "You are now following this ticket."
           :unfollowed -> "You are no longer following this ticket."
         end
@@ -91,7 +91,7 @@ defmodule Escalated.Controllers.TicketDesk do
 
   @doc "Apply a macro the user may see to the ticket."
   def apply_macro(conn, %{"reference" => reference} = params, scope) do
-    user_id = conn.assigns[:current_user].id
+    user_id = current_user_id(conn)
 
     with_ticket(conn, reference, fn ticket ->
       macro =
@@ -105,13 +105,26 @@ defmodule Escalated.Controllers.TicketDesk do
           conn |> put_status(404) |> json(%{error: "Macro not found"})
 
         macro ->
-          MacroService.apply(Escalated.repo(), macro, ticket, user_id)
-
-          conn
-          |> put_flash(:info, "Macro \"#{macro.name}\" applied.")
-          |> redirect(to: ticket_path(scope, ticket))
+          run_macro(conn, macro, ticket, scope)
       end
     end)
+  end
+
+  defp run_macro(conn, macro, ticket, scope) do
+    user = conn.assigns[:current_user]
+
+    case MacroService.missing_permission(macro, user) do
+      nil ->
+        MacroService.apply(Escalated.repo(), macro, ticket, Escalated.TicketAccess.user_id(user))
+
+        conn
+        |> put_flash(:info, "Macro \"#{macro.name}\" applied.")
+        |> redirect(to: ticket_path(scope, ticket))
+
+      slug ->
+        message = "You do not have the required permission: " <> slug
+        conn |> put_status(403) |> json(%{error: message, message: message})
+    end
   end
 
   @doc "Pin a reply on the ticket, or unpin it."
@@ -147,7 +160,7 @@ defmodule Escalated.Controllers.TicketDesk do
     user = conn.assigns[:current_user]
 
     with_ticket(conn, reference, fn ticket ->
-      viewer = %{id: user.id, name: Map.get(user, :name) || Map.get(user, :email)}
+      viewer = %{id: current_user_id(conn), name: Map.get(user, :name) || Map.get(user, :email)}
       json(conn, %{viewers: Escalated.Presence.heartbeat(ticket.id, viewer)})
     end)
   end

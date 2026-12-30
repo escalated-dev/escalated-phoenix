@@ -65,6 +65,27 @@ defmodule Escalated.Services.MacroService do
   end
 
   @doc """
+  The first permission an action of the macro needs that `user` lacks while
+  roles & permissions is on, or nil when they may apply all of it. Check it
+  before `apply/4`, which does not.
+  """
+  @spec missing_permission(Macro.t(), map()) :: String.t() | nil
+  def missing_permission(%Macro{} = macro, user) do
+    if Escalated.AccessFeatures.roles_permissions?(),
+      do: missing_grant(macro, Escalated.Permissions.list_slugs_for_user(user))
+  end
+
+  @doc false
+  # The same against a list of slugs; nil means nothing is restricted.
+  def missing_grant(_macro, nil), do: nil
+
+  def missing_grant(%Macro{actions: actions}, grants) do
+    (actions || [])
+    |> Enum.map(&Escalated.RoutePermissions.macro_action/1)
+    |> Enum.find(&(&1 not in grants))
+  end
+
+  @doc """
   Apply a macro to a ticket. Each action runs in order; per-action
   failure is rescued and logged so one bad action does not abort the
   rest of the bundle.

@@ -21,9 +21,11 @@ defmodule Escalated.Notifications do
 
   Agents (the assignee and followers) are host users, looked up through
   `:user_schema` on `Escalated.user_repo/0` and filtered with
-  `Escalated.TicketVisibility.recipients/2`. The requester is the host user for
-  a user ticket, and the guest address (or the ticket's contact) for a guest
-  ticket.
+  `Escalated.TicketVisibility.recipients/2`. An assignee who is no
+  longer staff is not emailed. A follower need not be staff: followers are only
+  told about public replies and status changes. The requester is the host user
+  for a user ticket, and the guest address (or the ticket's contact) for a
+  guest ticket.
 
   Each message carries the threading headers of `Escalated.Emails.TicketEmail`
   (`Message-ID`, `In-Reply-To`, `References`) and, when
@@ -152,7 +154,7 @@ defmodule Escalated.Notifications do
 
       options = reply_options()
 
-      (requester ++ agent_addresses(ticket, assignee ++ followers))
+      (requester ++ agent_addresses(ticket, assignee) ++ follower_addresses(ticket, followers))
       |> addresses()
       |> Enum.map(fn recipient ->
         TicketEmail.reply_email(
@@ -196,7 +198,7 @@ defmodule Escalated.Notifications do
 
     notice(
       ticket,
-      requester ++ agent_addresses(ticket, followers),
+      requester ++ follower_addresses(ticket, followers),
       "[#{ticket.reference}] Status Updated: #{label(ticket.status)}",
       [
         "The status of your ticket has been updated.",
@@ -303,28 +305,40 @@ defmodule Escalated.Notifications do
     email && %{email: email, user_id: nil, staff?: false}
   end
 
-  defp agent_addresses(ticket, ids) do
+  # Assignees, who may have left the staff since.
+  defp agent_addresses(ticket, ids),
+    do: ticket |> follower_addresses(ids) |> Enum.filter(& &1.staff?)
+
+  defp follower_addresses(ticket, ids) do
     ids = ids |> Enum.reject(&is_nil/1) |> Enum.map(&to_string/1) |> Enum.uniq()
+    users = ids |> Enum.map(&load_user/1) |> Enum.reject(&is_nil/1)
 
-    ticket
-    |> Escalated.TicketVisibility.recipients(ids)
-    |> Enum.map(&staff_recipient/1)
-  end
+    # The host's resolver is asked with the id as the user schema has it, here
+    # and in staff?/1.
+    user_ids = Enum.map(users, &Escalated.TicketAccess.user_id/1)
+    visible = Escalated.TicketVisibility.recipients(ticket, user_ids)
 
-  defp staff_recipient(id) do
-    case load_user(id) do
-      %{email: email} = user ->
-        case present(email) do
-          nil -> nil
-          email -> %{email: email, user_id: id, staff?: Escalated.Permissions.agent?(user)}
-        end
-
-      _ ->
-        nil
+    for user <- users,
+        id = Escalated.TicketAccess.user_id(user),
+        id in visible,
+        email = present(Map.get(user, :email)) do
+      %{email: email, user_id: to_string(id), staff?: staff?(user)}
     end
   end
 
-  defp user_email(id) do
+  # The agent or the admin gate. A host's own resolver, when set, has the
+  # current roles; the user schema then only supplies the address.
+  defp staff?(user) do
+    user =
+      if is_function(Escalated.config(:access_user_resolver), 1),
+        do: Escalated.TicketVisibility.load_user(Escalated.TicketAccess.user_id(user)),
+        else: user
+
+    Escalated.Permissions.agent?(user) or Escalated.Permissions.admin?(user)
+  end
+
+  @doc false
+  def user_email(id) do
     case load_user(id) do
       %{email: email} -> present(email)
       _ -> nil
