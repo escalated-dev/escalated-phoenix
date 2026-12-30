@@ -21,10 +21,11 @@ defmodule Escalated.Notifications do
 
   Agents (the assignee and followers) are host users, looked up through
   `:user_schema` on `Escalated.user_repo/0` and filtered with
-  `Escalated.TicketVisibility.recipients/2`. Someone who is no longer staff is
-  not emailed, even while still assigned to or following the ticket. The requester is the host user for
-  a user ticket, and the guest address (or the ticket's contact) for a guest
-  ticket.
+  `Escalated.TicketVisibility.recipients/2`. An assignee who is no
+  longer staff is not emailed. A follower need not be staff: followers are only
+  told about public replies and status changes. The requester is the host user
+  for a user ticket, and the guest address (or the ticket's contact) for a
+  guest ticket.
 
   Each message carries the threading headers of `Escalated.Emails.TicketEmail`
   (`Message-ID`, `In-Reply-To`, `References`) and, when
@@ -153,7 +154,7 @@ defmodule Escalated.Notifications do
 
       options = reply_options()
 
-      (requester ++ agent_addresses(ticket, assignee ++ followers))
+      (requester ++ agent_addresses(ticket, assignee) ++ follower_addresses(ticket, followers))
       |> addresses()
       |> Enum.map(fn recipient ->
         TicketEmail.reply_email(
@@ -197,7 +198,7 @@ defmodule Escalated.Notifications do
 
     notice(
       ticket,
-      requester ++ agent_addresses(ticket, followers),
+      requester ++ follower_addresses(ticket, followers),
       "[#{ticket.reference}] Status Updated: #{label(ticket.status)}",
       [
         "The status of your ticket has been updated.",
@@ -304,20 +305,24 @@ defmodule Escalated.Notifications do
     email && %{email: email, user_id: nil, staff?: false}
   end
 
-  defp agent_addresses(ticket, ids) do
+  # Assignees, who may have left the staff since.
+  defp agent_addresses(ticket, ids),
+    do: ticket |> follower_addresses(ids) |> Enum.filter(&(&1 && &1.staff?))
+
+  defp follower_addresses(ticket, ids) do
     ids = ids |> Enum.reject(&is_nil/1) |> Enum.map(&to_string/1) |> Enum.uniq()
 
     ticket
     |> Escalated.TicketVisibility.recipients(ids)
-    |> Enum.map(&staff_recipient/1)
+    |> Enum.map(&user_recipient/1)
   end
 
-  defp staff_recipient(id) do
+  defp user_recipient(id) do
     case load_user(id) do
       %{email: email} = user ->
         case present(email) do
           nil -> nil
-          email -> if staff?(user, id), do: %{email: email, user_id: id, staff?: true}
+          email -> %{email: email, user_id: id, staff?: staff?(user, id)}
         end
 
       _ ->

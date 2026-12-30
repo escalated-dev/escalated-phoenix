@@ -151,10 +151,10 @@ defmodule Escalated.Channels.TicketChannel do
   # Requesters get only the small public update contract, never raw payloads.
   # The author of a reply is named only to themselves, never a staff id.
   defp customer_payload("ticket:reply_added", %{is_internal: false} = payload, user) do
-    author = payload[:author_id]
-    own? = to_string(author) == to_string(Escalated.TicketAccess.user_id(user))
-    safe = Map.take(payload, [:ticket_id, :reference, :reply_id])
-    {:ok, Map.put(safe, :author_id, if(own?, do: author))}
+    own = to_string(Escalated.TicketAccess.user_id(user))
+    safe = Map.take(payload, [:ticket_id, :reference, :reply_id, :author_id])
+
+    {:ok, Map.replace_lazy(safe, :author_id, &if(to_string(&1) == own, do: &1))}
   end
 
   defp customer_payload("ticket:status_changed", payload, _user) when is_map(payload),

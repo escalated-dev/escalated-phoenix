@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With roles and permissions on, a macro applied in the agent or admin panel is refused, and changes nothing, when the user lacks permission for one of its actions. An agent can no longer apply another agent's private macro.
 - While two-factor is required, staff who have not set it up can no longer join the staff realtime channels. Pass the session to the host socket to also refuse staff who have not entered their code yet. See [two-factor and realtime channels](docs/access-control.md#realtime-channels).
 - SSO refuses an email that matches several users.
-- Assignees and followers who are no longer staff are not emailed about tickets.
+- Assignees who are no longer staff are not emailed about tickets.
 - Realtime events sent to requesters and chat visitors no longer include staff ids.
 
 ### Fixed
