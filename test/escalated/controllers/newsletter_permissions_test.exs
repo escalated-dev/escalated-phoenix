@@ -87,6 +87,46 @@ defmodule Escalated.Controllers.NewsletterPermissionsTest do
     assert repo.aggregate(NewsletterList, :count) == 1
   end
 
+  test "only a newsletter that is still a draft is deleted", %{repo: repo} do
+    [draft, sending] = for s <- ~w(draft sending), do: insert_newsletter!(repo, %{status: s})
+    source = Newsletter.__schema__(:source)
+    test = self()
+
+    :telemetry.attach(
+      "newsletter-deletes",
+      repo.config()[:telemetry_prefix] ++ [:query],
+      fn _, _, meta, _ ->
+        if self() == test and meta.source == source and meta.query =~ ~r/^DELETE/,
+          do: send(test, {:deleted, meta.query})
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("newsletter-deletes") end)
+    delete = &call(NewsletterController, :delete, @sender, %{"newsletter" => to_string(&1)})
+
+    assert delete.(sending.id).status == 422
+    assert delete.(draft.id).status == 302
+    assert delete.(draft.id).status == 404
+    assert [%{status: "sending"}] = repo.all(Newsletter)
+
+    # The statement itself checks the status, so a draft sent meanwhile stays.
+    assert_received {:deleted, query}
+    assert query =~ "status"
+  end
+
+  test "a draft is not sent or scheduled while no mail is configured", %{repo: repo} do
+    newsletter = insert_newsletter!(repo)
+
+    for status <- ~w(sending scheduled) do
+      assert save(newsletter, @sender, status).status == 400
+      assert %{subject: "Hi", status: "draft"} = repo.get!(Newsletter, newsletter.id)
+    end
+
+    Application.put_env(:escalated, :newsletter_mailer, fn _ -> :ok end)
+    assert save(newsletter, @sender, "sending").status == 302
+  end
+
   test "a newsletter that cannot be planned is not created", %{repo: repo} do
     Application.put_env(:escalated, :newsletter_mailer, fn _ -> :ok end)
     rule = %{"field" => "inserted_at", "op" => ">", "value" => "not a date"}

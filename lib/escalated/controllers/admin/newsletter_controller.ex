@@ -47,12 +47,9 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
 
   def store(conn, params) do
     with {:ok, data} <- validate_form(params),
-         :ok <- may_save(conn, "draft", data.status) do
-      if sending_status?(data.status) and not NH.mail_configured?() do
-        NH.bad_request(conn, %{from_email: ["Outbound mail is not configured."]})
-      else
-        persist_newsletter(conn, data)
-      end
+         :ok <- may_save(conn, "draft", data.status),
+         :ok <- mail_ready(data.status) do
+      persist_newsletter(conn, data)
     else
       {:error, reason} -> refuse(conn, reason)
     end
@@ -240,6 +237,7 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
 
       with :ok <- editable(newsletter),
            :ok <- may_save(conn, newsletter.status, data.status),
+           :ok <- mail_ready(data.status),
            {:ok, updated} <- repo.update(Newsletter.changeset(newsletter, data)) do
         if data.status == "sending", do: Planner.plan(updated)
         updated
@@ -261,6 +259,12 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
       else: :ok
   end
 
+  defp mail_ready(status) do
+    if sending_status?(status) and not NH.mail_configured?(),
+      do: {:error, %{from_email: ["Outbound mail is not configured."]}},
+      else: :ok
+  end
+
   defp refuse(conn, :not_found),
     do: conn |> put_status(404) |> json(%{error: "Newsletter not found"})
 
@@ -274,15 +278,17 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   def delete(conn, %{"newsletter" => id}) do
     repo = Escalated.repo()
 
-    with %Newsletter{} = newsletter <- repo.get(Newsletter, id) do
-      if newsletter.status != "draft" do
-        NH.abort422(conn, "Only drafts can be deleted")
-      else
-        repo.delete(newsletter)
+    # The status is part of the DELETE: a draft may start sending meanwhile.
+    draft = from(n in Newsletter, where: n.id == ^id and n.status == "draft")
+
+    case repo.delete_all(draft) do
+      {0, _} ->
+        if repo.get(Newsletter, id),
+          do: NH.abort422(conn, "Only drafts can be deleted"),
+          else: refuse(conn, :not_found)
+
+      _ ->
         NH.redirect(conn, NH.newsletters_base())
-      end
-    else
-      _ -> conn |> put_status(404) |> json(%{error: "Newsletter not found"})
     end
   end
 
