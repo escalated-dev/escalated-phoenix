@@ -296,6 +296,13 @@ defmodule Escalated.RoutePermissions do
     end
   end
 
+  # The change itself turns a number or a JSON list into text first.
+  defp closing(status) when is_number(status) or (is_list(status) and status != []) do
+    status |> to_string() |> closing()
+  rescue
+    _ -> []
+  end
+
   defp closing(_), do: []
 
   defp lookup(controller, action) do

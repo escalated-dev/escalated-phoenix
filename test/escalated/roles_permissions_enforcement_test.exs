@@ -329,7 +329,14 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
 
     editor = staff!(:agent)
     give!(editor, role_with!(["ticket.view", "ticket.edit"]))
-    assert bulk.(editor, "status", "closed").status == 403
+    # A custom status whose slug is a number.
+    status = %{label: "Fixed", slug: "7", category: "solved", color: "#22c55e"}
+    repo().insert!(TicketStatus.changeset(%TicketStatus{}, status))
+
+    for value <- ["closed", ["closed"], "7", 7] do
+      assert bulk.(editor, "status", value).status == 403
+    end
+
     assert bulk.(editor, "assign", other.id).status == 403
     assert redirected?(bulk.(editor, "priority", "urgent"))
 
