@@ -71,11 +71,17 @@ defmodule Escalated.Services.Newsletter.ClickLink do
 
   # What was edited after the mail went out no longer says what was in it.
   defp changed_since?(sources, delivery) do
-    mailed_at = delivery.sent_at || delivery.created_at
+    mailed_at = mailed_at(delivery)
 
     is_nil(mailed_at) or
       Enum.any?(sources, &(&1 && DateTime.compare(&1.updated_at, mailed_at) == :gt))
   end
+
+  # nil while the mail has not gone out: planning a delivery sends nothing.
+  defp mailed_at(%{sent_at: nil, status: status, created_at: created_at}),
+    do: if(status in ~w(sent bounced complained), do: created_at)
+
+  defp mailed_at(%{sent_at: sent_at}), do: sent_at
 
   # Two processes may get here together: the first row stays and both read it.
   defp create_key! do

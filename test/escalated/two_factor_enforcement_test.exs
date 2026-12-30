@@ -625,6 +625,24 @@ defmodule Escalated.TwoFactorEnforcementTest do
     end
   end
 
+  test "a user with string keys can enrol and turn it off again" do
+    on!()
+    agent = staff!(:agent)
+    user = %{"id" => agent.id, "is_agent" => true}
+    path = "/support/admin/settings/two-factor"
+
+    assert redirected_to?(req(:post, path <> "/setup", user), path)
+    {:ok, secret} = Base.decode32(TwoFactorService.pending_for(agent).secret, padding: false)
+
+    confirm = req(:post, path <> "/confirm", user, body: %{"code" => totp(secret)})
+    assert redirected_to?(confirm, path)
+    [code | _] = TwoFactorService.confirmed_for(agent).recovery_codes
+
+    ctx = %{agent: user, session: session(confirm)}
+    assert redirected_to?(disable(ctx, %{"recovery_code" => code}), path)
+    refute TwoFactorService.confirmed_for(agent)
+  end
+
   test "disabling without a valid code is refused and keeps the enrolment" do
     for {body, field} <- [
           {%{}, "code"},

@@ -76,11 +76,12 @@ defmodule Escalated.Controllers.Admin.TwoFactorController do
   end
 
   def disable(conn, params) do
+    user_id = Escalated.TicketAccess.user_id(conn.assigns.current_user)
     # Read before the transaction, which holds a lock.
     submitted = TwoFactorCode.submitted(params)
     check = &TwoFactorCode.check(&1, submitted, "two-factor code refused, two-factor stays on")
 
-    case TwoFactorService.remove_checked(conn.assigns.current_user.id, check) do
+    case TwoFactorService.remove_checked(user_id, check) do
       :ok ->
         conn
         |> TwoFactorSession.forget()

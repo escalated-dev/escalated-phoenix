@@ -84,6 +84,19 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     assert get_resp_header(click(@link), "location") == [@link]
   end
 
+  test "a delivery that was not mailed does not vouch for unsigned links", ctx do
+    for {status, answer} <- [
+          {"pending", 400},
+          {"queued", 400},
+          {"failed", 400},
+          {"sent", 302},
+          {"bounced", 302}
+        ] do
+      ctx.repo.update_all(NewsletterDelivery, set: [status: status, sent_at: nil])
+      assert click(@link).status == answer, status
+    end
+  end
+
   test "a template changed after the mail was sent does not vouch for unsigned links", ctx do
     sent_at = ctx.delivery.sent_at
 
