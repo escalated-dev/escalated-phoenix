@@ -18,6 +18,11 @@ defmodule Escalated.Channels.TicketChannel do
   With merchant tenancy enabled the authenticated host socket must assign
   `:escalated_tenant_id`. Topics use `Escalated.Tenancy.topic/1`; legacy topics
   are refused. Membership and topic access are checked again before delivery.
+
+  While two-factor authentication is on, staff who still have to enrol are
+  refused the staff topics. To refuse staff who have not passed the challenge
+  too, assign the session in the host socket's `connect/3` as
+  `:escalated_session` (see `docs/access-control.md`).
   """
   use Phoenix.Channel
 
@@ -89,7 +94,7 @@ defmodule Escalated.Channels.TicketChannel do
       if authorized_agent?(socket) do
         if TenantSocket.visible_payload?(payload), do: push(socket, event, payload)
       else
-        case customer_payload(event, payload) do
+        case customer_payload(event, payload, socket.assigns[:current_user]) do
           {:ok, safe} -> push(socket, event, safe)
           :skip -> :ok
         end
@@ -144,21 +149,24 @@ defmodule Escalated.Channels.TicketChannel do
 
   # Generic ticket events include internal notes and host-defined action data.
   # Requesters get only the small public update contract, never raw payloads.
-  defp customer_payload("ticket:reply_added", %{is_internal: false} = payload),
-    do: {:ok, Map.take(payload, [:ticket_id, :reference, :reply_id, :author_id])}
+  # The author of a reply is named only to themselves, never a staff id.
+  defp customer_payload("ticket:reply_added", %{is_internal: false} = payload, user) do
+    author = payload[:author_id]
+    own? = to_string(author) == to_string(Escalated.TicketAccess.user_id(user))
+    safe = Map.take(payload, [:ticket_id, :reference, :reply_id])
+    {:ok, Map.put(safe, :author_id, if(own?, do: author))}
+  end
 
-  defp customer_payload("ticket:status_changed", payload) when is_map(payload),
+  defp customer_payload("ticket:status_changed", payload, _user) when is_map(payload),
     do: {:ok, Map.take(payload, [:ticket_id, :reference, :from, :to])}
 
-  defp customer_payload("ticket:priority_changed", payload) when is_map(payload),
+  defp customer_payload("ticket:priority_changed", payload, _user) when is_map(payload),
     do: {:ok, Map.take(payload, [:ticket_id, :reference, :from, :to])}
 
-  defp customer_payload("ticket:created", payload) when is_map(payload),
+  defp customer_payload("ticket:created", payload, _user) when is_map(payload),
     do: {:ok, Map.take(payload, [:ticket_id, :reference, :subject, :status, :priority])}
 
-  defp customer_payload(_, _), do: :skip
+  defp customer_payload(_, _, _), do: :skip
 
-  defp authorized_agent?(socket) do
-    Escalated.Permissions.agent?(TenantSocket.current_user(socket))
-  end
+  defp authorized_agent?(socket), do: TenantSocket.agent?(socket)
 end

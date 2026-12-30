@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Newsletters that are sending, paused, sent or failed can no longer be changed, and changing a scheduled one needs `newsletters.send`.
+- The newsletter permissions are now enforced before anything is written. A user without `newsletters.send` got a 403, but the newsletter was still saved and sent.
+- Newsletter click links are signed and redirect only to links in the newsletter. Previews, test mails and the "view in browser" page have direct links. See [click tracking](docs/newsletters.md#click-tracking).
+- With roles and permissions on, API tokens can no longer be created for someone with permissions the creator lacks. Adding abilities to a token is checked the same way, and needs an owner who is still staff.
+- With roles and permissions on, changing a ticket to a custom status in the solved category needs `ticket.close`, as resolving it does.
+- With roles and permissions on, a macro applied in the agent or admin panel is refused, and changes nothing, when the user lacks permission for one of its actions. An agent can no longer apply another agent's private macro.
+- While two-factor is required, staff who have not set it up can no longer join the staff realtime channels. Pass the session to the host socket to also refuse staff who have not entered their code yet. See [two-factor and realtime channels](docs/access-control.md#realtime-channels).
+- SSO refuses an email that matches several users.
+- Assignees and followers who are no longer staff are not emailed about tickets.
+- Realtime events sent to requesters and chat visitors no longer include staff ids.
+
+### Fixed
+
+- When two agents accept the same waiting chat together, one gets it and the other is told it is no longer waiting. The chat and its ticket are assigned together, or neither is.
+- A scheduled newsletter starts once when two dispatch runs overlap, and does not start if it was changed back to a draft in between.
+
+### Upgrading
+
+- Hosts with two-factor on and a Phoenix socket should assign the session as `:escalated_session` in `connect/3`. Until then, staff who have a second factor can join the realtime channels before they enter their code. See [realtime channels](docs/access-control.md#realtime-channels).
+- Hosts that read `author_id`, `agent_id` or `ended_by` from realtime events in the customer portal or chat widget get null for staff.
+- Accounts whose emails differ only in letter case must be merged before those users can use SSO.
+
 ## [0.3.3] - 2026-12-29
 
 ### Security

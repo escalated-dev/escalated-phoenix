@@ -51,13 +51,17 @@ defmodule Escalated.Controllers.Agent.ChatController do
 
           case ChatSessionService.assign_agent(session, agent_id) do
             {:ok, _} -> json(conn, %{data: %{status: "accepted"}})
+            {:error, :not_waiting} -> not_waiting(conn)
             {:error, _} -> conn |> put_status(500) |> json(%{error: "Failed to accept"})
           end
         else
-          conn |> put_status(409) |> json(%{error: "Session is not waiting"})
+          not_waiting(conn)
         end
     end
   end
+
+  defp not_waiting(conn),
+    do: conn |> put_status(409) |> json(%{error: "Session is not waiting"})
 
   @doc """
   Sends a message in an active chat session.

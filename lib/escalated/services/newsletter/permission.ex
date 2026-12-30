@@ -1,24 +1,27 @@
 defmodule Escalated.Services.Newsletter.Permission do
   @moduledoc false
   import Plug.Conn
+  @behaviour Plug
 
   @manage "newsletters.manage"
   @send "newsletters.send"
 
-  def require_manage!(conn), do: require!(conn, @manage)
-  def require_send!(conn), do: require!(conn, @send)
+  @impl true
+  def init(:manage), do: @manage
+  def init(:send), do: @send
 
-  def require!(conn, permission) when is_binary(permission) do
-    user = conn.assigns[:current_user]
+  @impl true
+  def call(conn, permission) do
+    if allowed?(conn.assigns[:current_user], permission), do: conn, else: refuse(conn)
+  end
 
-    if allowed?(user, permission) do
-      conn
-    else
-      conn
-      |> put_status(403)
-      |> Phoenix.Controller.json(%{error: "Insufficient permissions"})
-      |> halt()
-    end
+  def can_send?(conn), do: allowed?(conn.assigns[:current_user], @send)
+
+  def refuse(conn) do
+    conn
+    |> put_status(403)
+    |> Phoenix.Controller.json(%{error: "Insufficient permissions"})
+    |> halt()
   end
 
   def allowed?(nil, _permission), do: false

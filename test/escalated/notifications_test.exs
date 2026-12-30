@@ -236,6 +236,23 @@ defmodule Escalated.NotificationsTest do
       assert [%{to: "ali@example.com"}] = mails()
     end
 
+    test "an assignee and follower who are no longer staff hear nothing",
+         %{customer: customer, agent: agent, other: other} do
+      ticket = ticket!(customer, assigned_to: agent.id)
+      {:ok, _} = Escalated.Services.Followers.add_follower(ticket.id, other.id)
+
+      for user <- [agent, other] do
+        user |> Ecto.Changeset.change(is_agent: false) |> HostTestRepo.update!()
+      end
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert mails() == []
+
+      {:ok, _} = TicketService.reply(ticket, %{body: "Soon", author_id: 999_999})
+      assert Enum.map(mails(), & &1.to) == ["cara@example.com"]
+    end
+
     test "followers hear about replies they did not write",
          %{customer: customer, agent: agent, other: other} do
       ticket = ticket!(customer, assigned_to: agent.id)

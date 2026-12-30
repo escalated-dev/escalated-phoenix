@@ -17,8 +17,11 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
 
   alias Escalated.Services.Newsletter.{Permission, Planner, Renderer, Settings}
 
+  # Plugs, so a refusal stops the request before the action writes anything.
+  plug Permission, :manage when action != :test_send
+  plug Permission, :send when action == :test_send
+
   def index(conn, params) do
-    conn = Permission.require_manage!(conn)
     tab = params["tab"] || "drafts"
     statuses = tab_statuses(tab)
     repo = Escalated.repo()
@@ -39,23 +42,19 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   end
 
   def create(conn, _params) do
-    conn = Permission.require_manage!(conn)
-    UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Compose", compose_props())
+    UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Compose", compose_props(conn))
   end
 
   def store(conn, params) do
-    conn = Permission.require_manage!(conn)
-
-    with {:ok, data} <- validate_form(params) do
-      conn = maybe_require_send!(conn, data.status)
-
+    with {:ok, data} <- validate_form(params),
+         :ok <- may_save(conn, "draft", data.status) do
       if sending_status?(data.status) and not NH.mail_configured?() do
         NH.bad_request(conn, %{from_email: ["Outbound mail is not configured."]})
       else
         persist_newsletter(conn, data)
       end
     else
-      {:error, errors} -> NH.bad_request(conn, errors)
+      {:error, reason} -> refuse(conn, reason)
     end
   end
 
@@ -73,8 +72,6 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   end
 
   def preview(conn, params) do
-    conn = Permission.require_manage!(conn)
-
     newsletter = %Newsletter{
       subject: param(params, "subject"),
       from_email: param(params, "from_email") || "preview@example.test",
@@ -92,12 +89,11 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
       email_at_send: contact.email
     }
 
-    json(conn, %{html: Renderer.render(delivery, newsletter, contact)})
+    html = Renderer.render(delivery, newsletter, contact, nil, tracked_links: false)
+    json(conn, %{html: html})
   end
 
   def test_send(conn, params) do
-    conn = Permission.require_send!(conn)
-
     with {:ok, data} <- validate_form(params) do
       if not NH.mail_configured?() do
         NH.bad_request(conn, %{from_email: ["Outbound mail is not configured."]})
@@ -122,7 +118,7 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
           is_test: true
         }
 
-        html = Renderer.render(delivery, newsletter, contact)
+        html = Renderer.render(delivery, newsletter, contact, nil, tracked_links: false)
 
         mailer = Application.fetch_env!(:escalated, :newsletter_mailer)
 
@@ -141,7 +137,6 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   end
 
   def show(conn, %{"newsletter" => id} = params) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %Newsletter{} = newsletter <- repo.get(Newsletter, id) do
@@ -192,48 +187,78 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   end
 
   def edit(conn, %{"newsletter" => id}) do
-    conn = Permission.require_manage!(conn)
-    repo = Escalated.repo()
+    newsletter = Escalated.repo().get(Newsletter, id)
 
-    with %Newsletter{} = newsletter <- repo.get(Newsletter, id) do
-      if newsletter.status not in ["draft", "scheduled"] do
-        NH.abort422(conn, "Only drafts and scheduled newsletters can be edited")
-      else
+    case editable(newsletter) do
+      :ok ->
         UIRenderer.render_page(
           conn,
           "Escalated/Admin/Newsletters/Edit",
-          Map.merge(compose_props(), %{newsletter: newsletter})
+          Map.merge(compose_props(conn), %{newsletter: newsletter})
         )
-      end
-    else
-      _ -> conn |> put_status(404) |> json(%{error: "Newsletter not found"})
+
+      {:error, reason} ->
+        refuse(conn, reason)
     end
   end
 
   def update(conn, %{"newsletter" => id} = params) do
-    conn = Permission.require_manage!(conn)
-    repo = Escalated.repo()
-
-    with %Newsletter{} = newsletter <- repo.get(Newsletter, id),
-         {:ok, data} <- validate_form(params) do
-      conn = maybe_require_send!(conn, data.status)
-
-      case repo.update(Newsletter.changeset(newsletter, data)) do
-        {:ok, updated} ->
-          if data.status == "sending", do: Planner.plan(updated)
-          NH.redirect(conn, "#{NH.newsletters_base()}/#{updated.id}")
-
-        {:error, cs} ->
-          NH.bad_request(conn, format_changeset(cs))
-      end
+    with :ok <- editable(Escalated.repo().get(Newsletter, id)),
+         {:ok, data} <- validate_form(params),
+         {:ok, updated} <- save_changes(conn, id, data) do
+      NH.redirect(conn, "#{NH.newsletters_base()}/#{updated.id}")
     else
-      nil -> conn |> put_status(404) |> json(%{error: "Newsletter not found"})
-      {:error, errors} -> NH.bad_request(conn, errors)
+      {:error, reason} -> refuse(conn, reason)
     end
   end
 
+  # The status is checked on the locked row: the newsletter may have been
+  # scheduled or started sending since it was loaded.
+  defp save_changes(conn, id, data) do
+    repo = Escalated.repo()
+
+    repo.transaction(fn ->
+      # Holds the row with a write that changes nothing; SQLite has no row locks.
+      repo.update_all(from(n in Newsletter, where: n.id == ^id),
+        set: [status: dynamic([n], n.status)]
+      )
+
+      newsletter = repo.get(Newsletter, id)
+
+      with :ok <- editable(newsletter),
+           :ok <- may_save(conn, newsletter.status, data.status),
+           {:ok, updated} <- repo.update(Newsletter.changeset(newsletter, data)) do
+        if data.status == "sending", do: Planner.plan(updated)
+        updated
+      else
+        {:error, reason} -> repo.rollback(reason)
+      end
+    end)
+  end
+
+  defp editable(nil), do: {:error, :not_found}
+  defp editable(%Newsletter{status: status}) when status in ["draft", "scheduled"], do: :ok
+  defp editable(%Newsletter{}), do: {:error, :not_editable}
+
+  # A scheduled newsletter goes out as it stands, so changing one is as good
+  # as sending it.
+  defp may_save(conn, current, new) do
+    if (sending_status?(current) or sending_status?(new)) and not Permission.can_send?(conn),
+      do: {:error, :forbidden},
+      else: :ok
+  end
+
+  defp refuse(conn, :not_found),
+    do: conn |> put_status(404) |> json(%{error: "Newsletter not found"})
+
+  defp refuse(conn, :not_editable),
+    do: NH.abort422(conn, "Only drafts and scheduled newsletters can be edited")
+
+  defp refuse(conn, :forbidden), do: Permission.refuse(conn)
+  defp refuse(conn, %Ecto.Changeset{} = cs), do: NH.bad_request(conn, format_changeset(cs))
+  defp refuse(conn, errors), do: NH.bad_request(conn, errors)
+
   def delete(conn, %{"newsletter" => id}) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %Newsletter{} = newsletter <- repo.get(Newsletter, id) do
@@ -286,7 +311,7 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
     end
   end
 
-  defp compose_props do
+  defp compose_props(conn) do
     repo = Escalated.repo()
 
     %{
@@ -294,7 +319,7 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
       templates: repo.all(from(t in NewsletterTemplate, select: %{id: t.id, name: t.name})),
       themes: NH.discover_themes(),
       mailConfigured: NH.mail_configured?(),
-      canSend: true,
+      canSend: Permission.can_send?(conn),
       defaultFromEmail: Settings.read("default_from"),
       defaultReplyTo: Settings.read("default_reply_to"),
       defaultTheme: Settings.read("default_theme") || "default"
@@ -332,10 +357,6 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   defp tab_statuses(_), do: ~w(draft)
 
   defp sending_status?(status), do: status in ["scheduled", "sending"]
-
-  defp maybe_require_send!(conn, status) do
-    if sending_status?(status), do: Permission.require_send!(conn), else: conn
-  end
 
   defp format_from(%{from_name: name, from_email: email}) when is_binary(name) and name != "",
     do: "\"#{name}\" <#{email}>"

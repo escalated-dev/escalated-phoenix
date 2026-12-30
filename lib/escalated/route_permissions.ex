@@ -16,6 +16,7 @@ defmodule Escalated.RoutePermissions do
   """
 
   alias Escalated.Controllers.{Admin, Agent, Api}
+  alias Escalated.Services.TicketStatusService
 
   @closing_statuses ~w(resolved closed reopened)
 
@@ -237,8 +238,8 @@ defmodule Escalated.RoutePermissions do
   when the route is not mapped (the caller refuses it).
 
   Actions decided by the body are checked per action: a status change to
-  `resolved`, `closed` or `reopened` also needs `ticket.close`, and a bulk
-  action needs that action's permission.
+  `resolved`, `closed`, `reopened` or a custom status in the solved category
+  also needs `ticket.close`, and a bulk action needs that action's permission.
   """
   def required(controller, action, params \\ %{}) do
     case lookup(controller, action) do
@@ -268,8 +269,32 @@ defmodule Escalated.RoutePermissions do
   def internal?(params),
     do: Enum.any?(~w(is_internal is_internal_note), &(params[&1] in [true, "true", "1", 1]))
 
+  @doc """
+  The slug that applying a macro action needs, as making the change itself
+  does. Applying any macro already needs `ticket.edit`, so closing asks for
+  `ticket.close` only.
+  """
+  def macro_action(%{"type" => "assign"}), do: "ticket.assign"
+  def macro_action(%{"type" => "add_note"}), do: "reply.create_internal"
+
+  def macro_action(%{"type" => type}) when type in ["add_reply", "insert_canned_reply"],
+    do: "reply.create"
+
+  def macro_action(%{"type" => type} = action) when type in ["set_status", "change_status"],
+    do: List.first(closing(action["value"])) || "ticket.edit"
+
+  def macro_action(_), do: "ticket.edit"
+
   defp closing(status) when is_binary(status) and status in @closing_statuses,
     do: ["ticket.close"]
+
+  # A custom status in the solved category resolves the ticket too.
+  defp closing(status) when is_binary(status) do
+    case TicketStatusService.resolve(status) do
+      {:custom, %{category: "solved"}} -> ["ticket.close"]
+      _ -> []
+    end
+  end
 
   defp closing(_), do: []
 

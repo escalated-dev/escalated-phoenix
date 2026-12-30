@@ -21,7 +21,8 @@ defmodule Escalated.Notifications do
 
   Agents (the assignee and followers) are host users, looked up through
   `:user_schema` on `Escalated.user_repo/0` and filtered with
-  `Escalated.TicketVisibility.recipients/2`. The requester is the host user for
+  `Escalated.TicketVisibility.recipients/2`. Someone who is no longer staff is
+  not emailed, even while still assigned to or following the ticket. The requester is the host user for
   a user ticket, and the guest address (or the ticket's contact) for a guest
   ticket.
 
@@ -316,12 +317,18 @@ defmodule Escalated.Notifications do
       %{email: email} = user ->
         case present(email) do
           nil -> nil
-          email -> %{email: email, user_id: id, staff?: Escalated.Permissions.agent?(user)}
+          email -> if staff?(user, id), do: %{email: email, user_id: id, staff?: true}
         end
 
       _ ->
         nil
     end
+  end
+
+  # Checked as the host resolves its users too, when it does.
+  defp staff?(user, id) do
+    Escalated.Permissions.agent?(user) or
+      Escalated.Permissions.agent?(Escalated.TicketVisibility.load_user(id))
   end
 
   defp user_email(id) do

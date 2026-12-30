@@ -38,4 +38,28 @@ defmodule Escalated.Services.Newsletter.PlannerTest do
     assert newsletter.status == "sending"
     assert newsletter.summary_total == 1
   end
+
+  test "a due newsletter starts once, and not after it was unscheduled", %{repo: repo} do
+    list = insert_list!(repo)
+    contact = insert_contact!(repo)
+    member = %{list_id: list.id, contact_id: contact.id}
+    repo.insert!(NewsletterListMember.changeset(%NewsletterListMember{}, member))
+
+    now = DateTime.utc_now(:second)
+    due = %{target_list_id: list.id, status: "scheduled", scheduled_at: DateTime.add(now, -60)}
+    [first, edited] = for _ <- 1..2, do: insert_newsletter!(repo, due)
+    later = insert_newsletter!(repo, %{due | scheduled_at: DateTime.add(now, 3600)})
+
+    # Two runs that both listed the newsletter before either started it.
+    assert {:ok, :ok} = Planner.start_scheduled(first.id, now)
+    assert {:ok, :skipped} = Planner.start_scheduled(first.id, now)
+
+    repo.update_all(from(n in Newsletter, where: n.id == ^edited.id), set: [status: "draft"])
+    assert {:ok, :skipped} = Planner.start_scheduled(edited.id, now)
+    Planner.plan_due(now)
+
+    statuses = for n <- [first, edited, later], do: repo.get!(Newsletter, n.id).status
+    assert statuses == ["sending", "draft", "scheduled"]
+    assert repo.aggregate(NewsletterDelivery, :count) == 1
+  end
 end

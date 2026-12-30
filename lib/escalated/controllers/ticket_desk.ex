@@ -105,13 +105,26 @@ defmodule Escalated.Controllers.TicketDesk do
           conn |> put_status(404) |> json(%{error: "Macro not found"})
 
         macro ->
-          MacroService.apply(Escalated.repo(), macro, ticket, user_id)
-
-          conn
-          |> put_flash(:info, "Macro \"#{macro.name}\" applied.")
-          |> redirect(to: ticket_path(scope, ticket))
+          run_macro(conn, macro, ticket, scope)
       end
     end)
+  end
+
+  defp run_macro(conn, macro, ticket, scope) do
+    user = conn.assigns[:current_user]
+
+    case MacroService.missing_permission(macro, user) do
+      nil ->
+        MacroService.apply(Escalated.repo(), macro, ticket, user.id)
+
+        conn
+        |> put_flash(:info, "Macro \"#{macro.name}\" applied.")
+        |> redirect(to: ticket_path(scope, ticket))
+
+      slug ->
+        message = "You do not have the required permission: " <> slug
+        conn |> put_status(403) |> json(%{error: message, message: message})
+    end
   end
 
   @doc "Pin a reply on the ticket, or unpin it."

@@ -10,12 +10,17 @@ defmodule Escalated.Controllers.Admin.ApiTokenController do
   `X-Inertia` header gets `201` with the token row and `plain_text_token`
   instead. Update changes a token's name and abilities; destroy revokes it.
 
+  A token acts as its owner, so the owner must be staff and, while roles &
+  permissions is on, hold no permission the signed-in admin lacks. Adding
+  abilities to a token is checked the same way.
+
   `api_enabled` is true when the JSON ticket API is mounted and accepts these
   tokens (`config :escalated, api_tokens_enabled: true`).
   """
   use Phoenix.Controller, formats: [:html, :json]
   import Plug.Conn
 
+  alias Escalated.{AccessFeatures, Permissions}
   alias Escalated.Controllers.FormResponse
   alias Escalated.Plugs.ApiAuthenticate
   alias Escalated.Rendering.{UIRenderer, UserDirectory}
@@ -37,8 +42,9 @@ defmodule Escalated.Controllers.Admin.ApiTokenController do
 
   def create(conn, params) do
     with {:ok, attrs} <- create_attrs(params),
+         :ok <- may_act_as(conn, attrs.owner, "user_id"),
          {:ok, %{token: token, plain_text_token: plain}} <-
-           ApiTokenService.create(attrs.user_id, attrs.name, attrs.abilities, attrs.expires_at) do
+           ApiTokenService.create(attrs.owner.id, attrs.name, attrs.abilities, attrs.expires_at) do
       if FormResponse.inertia?(conn) do
         conn
         |> put_flash(:success, "API token created.")
@@ -59,12 +65,35 @@ defmodule Escalated.Controllers.Admin.ApiTokenController do
 
   def update(conn, %{"id" => id} = params) do
     with %ApiToken{} = token <- ApiTokenService.get(id),
+         :ok <- may_change_abilities(conn, token, params["abilities"]),
          {:ok, _} <- ApiTokenService.update(token, Map.take(params, ["name", "abilities"])) do
       conn |> put_flash(:success, "Token updated.") |> redirect(to: index_path())
     else
       nil -> not_found(conn)
-      {:error, changeset} -> FormResponse.invalid(conn, changeset, index_path())
+      {:error, errors} -> FormResponse.invalid(conn, errors, index_path())
     end
+  end
+
+  # Adding abilities is as good as a new token; a rename or fewer abilities
+  # needs no check.
+  defp may_change_abilities(conn, token, abilities) do
+    current = token.abilities || []
+
+    if is_list(abilities) and "*" not in current and abilities -- current != [],
+      do: may_act_as(conn, owner(token.user_id), "abilities"),
+      else: :ok
+  end
+
+  defp may_act_as(_conn, nil, field),
+    do: {:error, %{field => ["API tokens can only be given to staff."]}}
+
+  defp may_act_as(conn, owner, field) do
+    maker = conn.assigns[:current_user]
+
+    if AccessFeatures.roles_permissions?() and
+         Permissions.list_slugs_for_user(owner) -- Permissions.list_slugs_for_user(maker) != [],
+       do: {:error, %{field => ["This user has permissions you do not have."]}},
+       else: :ok
   end
 
   def delete(conn, %{"id" => id}) do
@@ -139,7 +168,7 @@ defmodule Escalated.Controllers.Admin.ApiTokenController do
       {:ok,
        %{
          name: name,
-         user_id: owner.id,
+         owner: owner,
          abilities: Enum.uniq(abilities),
          expires_at: days && DateTime.add(DateTime.utc_now(), days * 86_400, :second)
        }}
@@ -151,7 +180,7 @@ defmodule Escalated.Controllers.Admin.ApiTokenController do
   defp owner(id) when is_integer(id) or (is_binary(id) and id != "") do
     case Escalated.user_repo().get(Escalated.user_schema(), id) do
       nil -> nil
-      user -> if Escalated.Permissions.agent?(user), do: user
+      user -> if Permissions.agent?(user), do: user
     end
   rescue
     Ecto.Query.CastError -> nil

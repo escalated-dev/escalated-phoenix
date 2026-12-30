@@ -8,9 +8,10 @@ defmodule Escalated.Controllers.Admin.NewsletterTemplateController do
   alias Escalated.Schemas.Newsletter.NewsletterTemplate
   alias Escalated.Services.Newsletter.Permission
 
-  def index(conn, _params) do
-    conn = Permission.require_manage!(conn)
+  # A plug, so a refusal stops the request before the action writes anything.
+  plug Permission, :manage
 
+  def index(conn, _params) do
     templates =
       Escalated.repo().all(from(t in NewsletterTemplate, order_by: [desc: t.inserted_at]))
 
@@ -20,16 +21,12 @@ defmodule Escalated.Controllers.Admin.NewsletterTemplateController do
   end
 
   def create(conn, _params) do
-    conn = Permission.require_manage!(conn)
-
     UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Templates/Create", %{
       themes: NH.discover_themes()
     })
   end
 
   def store(conn, params) do
-    conn = Permission.require_manage!(conn)
-
     with {:ok, attrs} <- validate_form(params) do
       attrs = Map.put(attrs, :created_by, NH.user_id(conn))
 
@@ -43,8 +40,6 @@ defmodule Escalated.Controllers.Admin.NewsletterTemplateController do
   end
 
   def show(conn, %{"template" => id}) do
-    conn = Permission.require_manage!(conn)
-
     with %NewsletterTemplate{} = template <- Escalated.repo().get(NewsletterTemplate, id) do
       UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Templates/Show", %{
         template: template,
@@ -57,7 +52,6 @@ defmodule Escalated.Controllers.Admin.NewsletterTemplateController do
   end
 
   def update(conn, %{"template" => id} = params) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterTemplate{} = template <- repo.get(NewsletterTemplate, id),
@@ -73,8 +67,6 @@ defmodule Escalated.Controllers.Admin.NewsletterTemplateController do
   end
 
   def delete(conn, %{"template" => id}) do
-    conn = Permission.require_manage!(conn)
-
     with %NewsletterTemplate{} = template <- Escalated.repo().get(NewsletterTemplate, id) do
       Escalated.repo().delete(template)
       NH.redirect(conn, "#{NH.newsletters_base()}/templates")

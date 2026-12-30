@@ -9,22 +9,20 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   alias Escalated.Schemas.Newsletter.{NewsletterList, NewsletterListMember}
   alias Escalated.Services.Newsletter.{ContactSegmentResolver, Permission}
 
-  def index(conn, _params) do
-    conn = Permission.require_manage!(conn)
+  # A plug, so a refusal stops the request before the action writes anything.
+  plug Permission, :manage
 
+  def index(conn, _params) do
     UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Lists/Index", %{
       lists: NH.lists_with_counts(Escalated.repo())
     })
   end
 
   def create(conn, _params) do
-    conn = Permission.require_manage!(conn)
     UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Lists/Create", %{})
   end
 
   def store(conn, params) do
-    conn = Permission.require_manage!(conn)
-
     with {:ok, attrs} <- validate_store(params) do
       attrs = Map.put(attrs, :created_by, NH.user_id(conn))
 
@@ -38,7 +36,6 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   end
 
   def show(conn, %{"list" => id}) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterList{} = list <- repo.get(NewsletterList, id) do
@@ -73,7 +70,6 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   end
 
   def update(conn, %{"list" => id} = params) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterList{} = list <- repo.get(NewsletterList, id),
@@ -89,7 +85,6 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   end
 
   def delete(conn, %{"list" => id}) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterList{} = list <- repo.get(NewsletterList, id) do
@@ -101,7 +96,6 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   end
 
   def add_member(conn, %{"list" => id} = params) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterList{kind: "static"} = list <- repo.get(NewsletterList, id),
@@ -130,7 +124,6 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   end
 
   def remove_member(conn, %{"list" => id, "contact_id" => contact_id}) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterList{kind: "static"} = list <- repo.get(NewsletterList, id) do
@@ -147,7 +140,6 @@ defmodule Escalated.Controllers.Admin.NewsletterListController do
   end
 
   def import_csv(conn, %{"list" => id} = params) do
-    conn = Permission.require_manage!(conn)
     repo = Escalated.repo()
 
     with %NewsletterList{kind: "static"} = list <- repo.get(NewsletterList, id),

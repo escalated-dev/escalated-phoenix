@@ -41,10 +41,11 @@ should have everything the `admin` role.
   controller and action. A route missing from it is refused, and a test checks
   every admin, agent and staff API route is in it.
 - A status change needs `ticket.edit`, plus `ticket.close` when the new status
-  is `resolved`, `closed` or `reopened`.
+  is `resolved`, `closed`, `reopened` or a custom status in the solved category.
 - Bulk actions need the permission of the action: `assign` needs
   `ticket.assign`, `delete` needs `ticket.delete`, the rest `ticket.edit`.
-- Applying a macro needs `macro.view` and `ticket.edit`.
+- Applying a macro needs `macro.view`, `ticket.edit` and the permission of each
+  of its actions, such as `ticket.assign` or `reply.create`.
 - The staff API (`/api/v1/tickets*`) checks the permissions of the user the
   request acts as: an API token's owner, or the user your
   `api_token_validator` returns.
@@ -146,6 +147,28 @@ With `ESCALATED_TWO_FACTOR=true` (or `access: [two_factor: true]`):
 
 While the switch is off, the enrolment and challenge routes answer 404 and
 nobody is challenged. Enrolments are kept.
+
+### Realtime channels
+
+Your socket does not run the two-factor check. Staff who still have to enrol
+are refused the staff topics. Escalated can refuse staff who have not passed
+the challenge only when it can see their session, so assign it in `connect/3`:
+
+```elixir
+# endpoint.ex
+socket "/socket", MyAppWeb.UserSocket,
+  websocket: [connect_info: [session: @session_options]]
+
+# user_socket.ex, next to the :current_user you already assign
+def connect(_params, socket, connect_info) do
+  {:ok, assign(socket, :escalated_session, connect_info[:session] || %{})}
+end
+```
+
+Phoenix fills in the session only when the client sends the CSRF token
+(`params: {_csrf_token: csrfToken}`). A socket keeps the session it connected
+with, so connect it after the challenge. Without `:escalated_session`, staff
+with a second factor can join before they pass the challenge.
 
 The shared pages call these route names; they are in the built-in route
 table (`Escalated.Routes`, see the README's UI Rendering section), so there is

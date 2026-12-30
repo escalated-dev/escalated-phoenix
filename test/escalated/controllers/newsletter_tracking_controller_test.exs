@@ -1,0 +1,109 @@
+defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
+  @moduledoc "Click-tracking URLs redirect only to links that were in the mail."
+  use Escalated.NewsletterCase, async: false
+
+  import Plug.Conn
+  import Plug.Test
+
+  alias Escalated.Controllers.Public.NewsletterTrackingController
+  alias Escalated.Schemas.Newsletter.NewsletterTemplate
+  alias Escalated.Services.Newsletter.Renderer
+
+  @link "https://landing.example/page?a=1"
+  @other "https://other.example/"
+  @body ~s(<a href="#{@link}">Offer</a>)
+
+  setup %{repo: repo} do
+    Application.put_env(:escalated, :newsletter_markdown_renderer, & &1)
+    newsletter = insert_newsletter!(repo, %{status: "sent", body_markdown: @body})
+    contact = insert_contact!(repo)
+
+    delivery =
+      repo.insert!(%NewsletterDelivery{
+        newsletter_id: newsletter.id,
+        contact_id: contact.id,
+        email_at_send: contact.email,
+        status: "sent",
+        tracking_token: "tokABC123",
+        sent_at: DateTime.utc_now(:second)
+      })
+
+    %{newsletter: newsletter, contact: contact, delivery: delivery}
+  end
+
+  defp request(action, params),
+    do: conn(:get, "/", params) |> NewsletterTrackingController.call(action)
+
+  defp click(url, extra \\ %{}) do
+    params = %{"token" => "tokABC123", "u" => Base.url_encode64(url, padding: false)}
+    request(:click, Map.merge(params, extra))
+  end
+
+  # The query of the first tracked link in the mail.
+  defp mailed_link(ctx) do
+    html = Renderer.render(ctx.delivery, ctx.newsletter, ctx.contact)
+    [_, query] = Regex.run(~r{/escalated/n/c/tokABC123\?([^"]+)"}, html)
+    query |> String.replace("&amp;", "&") |> URI.decode_query()
+  end
+
+  test "a link from the mail redirects, also when the newsletter is gone", ctx do
+    link = mailed_link(ctx)
+
+    conn = request(:click, Map.put(link, "token", "tokABC123"))
+    assert get_resp_header(conn, "location") == [@link]
+    assert ctx.repo.get!(NewsletterDelivery, ctx.delivery.id).clicks_count == 1
+
+    ctx.repo.delete!(ctx.newsletter)
+    conn = request(:click, Map.put(link, "token", "tokABC123"))
+    assert get_resp_header(conn, "location") == [@link]
+  end
+
+  test "an address that was not in the mail is not redirected to", ctx do
+    signature = mailed_link(ctx)["s"]
+
+    for conn <- [
+          click(@other),
+          click(@other, %{"s" => signature}),
+          click(@other, %{"s" => %{"a" => "b"}}),
+          click(@link, %{"token" => "unknown"}),
+          request(:click, %{"token" => "tokABC123", "u" => %{"a" => "b"}})
+        ] do
+      assert conn.status == 400
+      assert get_resp_header(conn, "location") == []
+      refute conn.resp_body =~ "other.example"
+    end
+
+    assert click(@other).resp_body =~ "/escalated/n/v/tokABC123"
+    assert ctx.repo.get!(NewsletterDelivery, ctx.delivery.id).clicks_count == 0
+  end
+
+  test "an unsigned link from earlier mail still redirects" do
+    assert get_resp_header(click(@link), "location") == [@link]
+  end
+
+  test "a template changed after the mail was sent does not vouch for unsigned links", ctx do
+    template =
+      ctx.repo.insert!(%NewsletterTemplate{name: "T", theme: "default", body_markdown: @body})
+
+    ctx.newsletter
+    |> Ecto.Changeset.change(body_markdown: nil, template_id: template.id)
+    |> ctx.repo.update!()
+
+    assert get_resp_header(click(@link), "location") == [@link]
+
+    template
+    |> Ecto.Changeset.change(
+      body_markdown: ~s(<a href="#{@other}">Offer</a>),
+      updated_at: DateTime.add(DateTime.utc_now(:second), 60)
+    )
+    |> ctx.repo.update!()
+
+    assert click(@other).status == 400
+  end
+
+  test "view in browser has direct links" do
+    html = request(:view, %{"token" => "tokABC123"}).resp_body
+    assert html =~ ~s(href="#{@link}")
+    refute html =~ "/escalated/n/c/"
+  end
+end

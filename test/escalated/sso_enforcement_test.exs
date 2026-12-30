@@ -585,6 +585,16 @@ defmodule Escalated.SsoEnforcementTest do
     assert signed_in?(conn, created)
   end
 
+  test "an email that matches more than one user is refused" do
+    on!()
+    jwt_provider!()
+    sso!(create_users: true)
+    user = user!(%{email: "person@example.test"})
+    user!(%{email: "Person@Example.test"})
+
+    assert refused?(jwt_callback(token(claims(user))))
+  end
+
   test "role mapping assigns the named role only with roles on and sync_roles on" do
     jwt_provider!()
     role = repo().insert!(Role.changeset(%Role{}, %{name: "Mapped", slug: "mapped-role"}))

@@ -51,6 +51,24 @@ defmodule Escalated.Channels.TicketChannelTest do
     assert {:error, _reason} = join(topic, nil)
   end
 
+  test "the requester is not sent staff ids", %{topic: topic} do
+    {:ok, socket} = join(topic, @requester)
+    socket = %{socket | topic: topic, joined: true, transport_pid: self()}
+    socket = %{socket | serializer: Phoenix.ChannelTest.NoopSerializer}
+
+    author_seen = fn author ->
+      payload = %{ticket_id: 1, reply_id: 2, is_internal: false, author_id: author}
+      message = %{event: "ticket:reply_added", payload: Map.put(payload, :assigned_to, 900)}
+      {:noreply, _} = TicketChannel.handle_info(message, socket)
+      assert_receive %Phoenix.Socket.Message{payload: pushed}
+      refute Map.has_key?(pushed, :assigned_to)
+      pushed.author_id
+    end
+
+    assert author_seen.(@agent.id) == nil
+    assert author_seen.(@requester.id) == @requester.id
+  end
+
   test "a topic naming no ticket is refused to a non-agent" do
     assert {:error, _reason} = join("escalated:ticket:999999", @stranger)
     assert {:error, _reason} = join("escalated:ticket:not-a-number", @stranger)

@@ -129,6 +129,39 @@ defmodule Escalated.TwoFactorEnforcementTest do
 
   # --- Switch off (the default) ----------------------------------------------
 
+  test "staff who owe the second factor cannot join the staff topics" do
+    alias Escalated.Channels.{ChatChannel, TicketChannel}
+    agent = staff!(:agent)
+
+    joined? = fn assigns ->
+      socket = %Phoenix.Socket{assigns: Map.put(assigns, :current_user, agent)}
+
+      results = [
+        ChatChannel.join("escalated:chat:queue", %{}, socket),
+        TicketChannel.join("escalated:tickets", %{}, socket)
+      ]
+
+      assert [status] = results |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+      status == :ok
+    end
+
+    assert joined?.(%{})
+
+    # Required and not enrolled yet: refused whatever the host passes on.
+    on!()
+    Application.put_env(:escalated, :two_factor, required: true)
+    refute joined?.(%{})
+
+    # Enrolled: decided by the session the host's connect/3 passes on.
+    %{secret: secret} = enrol!(agent)
+    login = %{"user_token" => "login-1"}
+    refute joined?.(%{escalated_session: login})
+    passed = pass!(agent, secret)
+    assert joined?.(%{escalated_session: passed})
+    refute joined?.(%{escalated_session: Map.put(passed, "user_token", "login-2")})
+    assert joined?.(%{})
+  end
+
   test "off: an enrolled user is not challenged and the routes answer 404" do
     refute AccessFeatures.two_factor?()
     admin = staff!(:admin)

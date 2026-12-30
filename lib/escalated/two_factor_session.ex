@@ -20,17 +20,22 @@ defmodule Escalated.TwoFactorSession do
   @key "escalated_two_factor_passed"
   @intended "escalated_two_factor_intended"
 
-  @doc "Whether this session passed the challenge for `user` in its current sign-in."
-  def passed?(conn, user) do
-    case get_session(conn, @key) do
-      %{"user" => id, "login" => login} -> id == user_key(user) and login == login(conn)
+  @doc """
+  Whether this session passed the challenge for `user` in its current sign-in.
+  Takes a conn, or the session map a socket gets from `connect_info`.
+  """
+  def passed?(%Plug.Conn{} = conn, user), do: conn |> get_session() |> passed?(user)
+
+  def passed?(session, user) when is_map(session) do
+    case session[@key] do
+      %{"user" => id, "login" => login} -> id == user_key(user) and login == login(session)
       _ -> false
     end
   end
 
   @doc "Marks this session as having passed the challenge for `user`."
   def mark_passed(conn, user) do
-    put_session(conn, @key, %{"user" => user_key(user), "login" => login(conn)})
+    put_session(conn, @key, %{"user" => user_key(user), "login" => login(get_session(conn))})
   end
 
   @doc "Clears the mark. Call it from the host's login and logout if you like."
@@ -61,8 +66,8 @@ defmodule Escalated.TwoFactorSession do
 
   defp user_key(user), do: user |> Map.get(:id) |> to_string()
 
-  defp login(conn) do
-    case get_session(conn, login_session_key()) do
+  defp login(session) do
+    case session[login_session_key()] do
       nil -> nil
       value -> :crypto.hash(:sha256, :erlang.term_to_binary(value)) |> Base.encode16(case: :lower)
     end

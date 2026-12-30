@@ -11,7 +11,10 @@ defmodule Escalated.Channels.ChatBroadcastTest do
   """
   use Escalated.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
+
   alias Escalated.Services.ChatSessionService
+  alias Escalated.Test.GuestAccessHelpers
 
   @pubsub Escalated.Test.ChatBroadcastPubSub
 
@@ -48,6 +51,60 @@ defmodule Escalated.Channels.ChatBroadcastTest do
 
     assert_receive %{event: "chat:message", payload: %{body: "Can you help?"}}
     assert_receive %{event: "chat:message", payload: %{body: "Can you help?"}}
+  end
+
+  test "of two agents taking the same waiting chat, one gets it" do
+    {ticket, session} = start_chat!()
+
+    assert {:ok, %{status: "active", agent_id: 900}} =
+             ChatSessionService.assign_agent(session, 900)
+
+    assert {:error, :not_waiting} = ChatSessionService.assign_agent(session, 901)
+    assert ChatSessionService.find_by_ticket(ticket.id).agent_id == 900
+    assert Escalated.repo().get!(Escalated.Schemas.Ticket, ticket.id).assigned_to == 900
+  end
+
+  test "a chat stays in the queue when its ticket cannot be assigned" do
+    {ticket, session} = start_chat!()
+    repo = Escalated.repo()
+
+    # An empty subject makes the ticket's own validation refuse the update.
+    from(t in Escalated.Schemas.Ticket, where: t.id == ^ticket.id)
+    |> repo.update_all(set: [subject: ""])
+
+    assert {:error, %Ecto.Changeset{}} = ChatSessionService.assign_agent(session, 900)
+    assert %{status: "waiting", agent_id: nil} = ChatSessionService.find_by_ticket(ticket.id)
+  end
+
+  test "a guest is not sent the ids of staff" do
+    {ticket, session} = start_chat!()
+    topic = "escalated:chat:#{ticket.id}"
+
+    Application.put_env(:escalated, :agent_check, fn _ -> true end)
+    on_exit(fn -> Application.delete_env(:escalated, :agent_check) end)
+
+    socket = %Phoenix.Socket{
+      assigns: %{current_user: %{id: 1}},
+      topic: topic,
+      joined: true,
+      transport_pid: self(),
+      serializer: Phoenix.ChannelTest.NoopSerializer
+    }
+
+    event = %{event: "chat:agent_joined", payload: %{session_id: session.id, agent_id: 900}}
+
+    {:noreply, _} = Escalated.Channels.ChatChannel.handle_info(event, socket)
+    assert_receive %Phoenix.Socket.Message{payload: %{agent_id: 900}}
+
+    GuestAccessHelpers.configure()
+    proof = GuestAccessHelpers.proof("visitor@example.test", "chat")
+    guest = %{guest_email: "visitor@example.test", message: "Hello"}
+    {:ok, guest_ticket, _, access} = ChatSessionService.start_guest(proof, guest)
+    grant = access["guest_access_token"]
+    socket = %{socket | topic: "escalated:chat:#{guest_ticket.id}"}
+    guest = %{current_user: nil, escalated_guest_grant: grant}
+    {:noreply, _} = Escalated.Channels.ChatChannel.handle_info(event, %{socket | assigns: guest})
+    assert_receive %Phoenix.Socket.Message{payload: %{agent_id: nil, session_id: _}}
   end
 
   test "a new session reaches the agents' queue topic" do

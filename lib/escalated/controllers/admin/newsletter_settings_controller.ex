@@ -6,9 +6,10 @@ defmodule Escalated.Controllers.Admin.NewsletterSettingsController do
   alias Escalated.Rendering.UIRenderer
   alias Escalated.Services.Newsletter.{Permission, Settings}
 
-  def show(conn, _params) do
-    conn = Permission.require_manage!(conn)
+  # A plug, so a refusal stops the request before the action writes anything.
+  plug Permission, :manage
 
+  def show(conn, _params) do
     UIRenderer.render_page(conn, "Escalated/Admin/Newsletters/Settings", %{
       settings: Settings.show_map(),
       themes: ["default", "branded"]
@@ -16,8 +17,6 @@ defmodule Escalated.Controllers.Admin.NewsletterSettingsController do
   end
 
   def update(conn, params) do
-    conn = Permission.require_manage!(conn)
-
     with {:ok, attrs} <- validate(params) do
       Settings.upsert!(attrs)
       NH.redirect(conn, "#{NH.newsletters_base()}/settings")

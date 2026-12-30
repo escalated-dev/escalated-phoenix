@@ -5,6 +5,37 @@ defmodule Escalated.Services.Newsletter.Planner do
   alias Escalated.Schemas.Newsletter.{Newsletter, NewsletterDelivery, NewsletterList}
   alias Escalated.Services.Newsletter.{BounceSuppressionStore, ContactSegmentResolver}
 
+  @doc "Starts every scheduled newsletter that is due."
+  def plan_due(now \\ DateTime.utc_now(:second)) do
+    from(n in due(now), select: n.id)
+    |> Escalated.repo().all()
+    |> Enum.each(&start_scheduled(&1, now))
+  end
+
+  @doc """
+  Starts one scheduled newsletter if it is still due. A single conditional
+  UPDATE decides that, so two runs cannot both start it, and one that was
+  edited or unscheduled since it was listed is left alone.
+  """
+  def start_scheduled(id, now \\ DateTime.utc_now(:second)) do
+    repo = Escalated.repo()
+
+    repo.transaction(fn ->
+      query = from(n in due(now), where: n.id == ^id)
+
+      case repo.update_all(query, set: [status: "sending"]) do
+        {1, _} -> Newsletter |> repo.get!(id) |> plan()
+        _ -> :skipped
+      end
+    end)
+  end
+
+  defp due(now) do
+    from(n in Newsletter,
+      where: n.status == "scheduled" and not is_nil(n.scheduled_at) and n.scheduled_at <= ^now
+    )
+  end
+
   def plan(%Newsletter{} = newsletter) do
     repo = Escalated.repo()
     now = DateTime.utc_now() |> DateTime.truncate(:second)
