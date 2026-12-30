@@ -110,6 +110,20 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     assert click(@other).status == 400
   end
 
+  test "an unsigned link of a newsletter that no longer renders is unavailable", ctx do
+    ctx.newsletter
+    |> Ecto.Changeset.change(body_markdown: @body <> "{{contact.metadata.city}}")
+    |> ctx.repo.update!()
+
+    assert get_resp_header(click(@link), "location") == [@link]
+
+    ctx.contact
+    |> Ecto.Changeset.change(metadata: %{"city" => %{"name" => "Oslo"}})
+    |> ctx.repo.update!()
+
+    assert click(@link).status == 400
+  end
+
   test "view in browser has direct links" do
     html = request(:view, %{"token" => "tokABC123"}).resp_body
     assert html =~ ~s(href="#{@link}")

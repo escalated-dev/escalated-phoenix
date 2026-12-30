@@ -1,15 +1,26 @@
 defmodule Escalated.Services.Newsletter.Planner do
   @moduledoc false
   import Ecto.Query
+  require Logger
   alias Escalated.Schemas.Contact
   alias Escalated.Schemas.Newsletter.{Newsletter, NewsletterDelivery, NewsletterList}
   alias Escalated.Services.Newsletter.{BounceSuppressionStore, ContactSegmentResolver}
 
-  @doc "Starts every scheduled newsletter that is due."
+  @doc """
+  Starts every scheduled newsletter that is due. One that cannot be planned is
+  logged and stays scheduled; the others still start.
+  """
   def plan_due(now \\ DateTime.utc_now(:second)) do
     from(n in due(now), select: n.id)
     |> Escalated.repo().all()
-    |> Enum.each(&start_scheduled(&1, now))
+    |> Enum.each(&try_start(&1, now))
+  end
+
+  defp try_start(id, now) do
+    start_scheduled(id, now)
+  rescue
+    error ->
+      Logger.error("Newsletter ##{id} could not be started: #{Exception.message(error)}")
   end
 
   @doc """

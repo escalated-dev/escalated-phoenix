@@ -64,7 +64,10 @@ defmodule Escalated.TicketVisibilityTest do
 
     # Only online agents get chats (their own status).
     for id <- [900, 901] do
-      Escalated.repo().insert!(%Escalated.Schemas.AgentProfile{user_id: id, chat_status: "online"})
+      Escalated.repo().insert!(%Escalated.Schemas.AgentProfile{
+        user_id: id,
+        chat_status: "online"
+      })
     end
 
     assert {:ok, 900} =
@@ -171,7 +174,11 @@ defmodule Escalated.TicketVisibilityTest do
       )
 
     {:ok, allowed} =
-      TicketService.create(%{subject: "Shared Alpha", description: "Visible", department_id: a.id})
+      TicketService.create(%{
+        subject: "Shared Alpha",
+        description: "Visible",
+        department_id: a.id
+      })
 
     {:ok, hidden} =
       TicketService.create(%{subject: "Shared Beta", description: "Hidden", department_id: b.id})

@@ -65,6 +65,44 @@ defmodule Escalated.Channels.ChatBroadcastTest do
     assert Escalated.repo().get!(Escalated.Schemas.Ticket, ticket.id).assigned_to == 900
   end
 
+  test "a chat that is no longer waiting cannot be accepted" do
+    {ticket, session} = start_chat!()
+    {:ok, active} = ChatSessionService.assign_agent(session, 900)
+    assert {:error, :not_waiting} = ChatSessionService.assign_agent(active, 901)
+
+    {:ok, ended} = ChatSessionService.end_session(active)
+    assert {:error, :not_waiting} = ChatSessionService.assign_agent(ended, 901)
+    assert %{status: "ended", agent_id: 900} = ChatSessionService.find_by_ticket(ticket.id)
+  end
+
+  test "a ticket reassigned while its chat is accepted goes to the accepting agent" do
+    {ticket, session} = start_chat!()
+    repo = Escalated.repo()
+    test_pid = self()
+    tickets = from(t in Escalated.Schemas.Ticket, where: t.id == ^ticket.id)
+    repo.update_all(tickets, set: [assigned_to: 900])
+
+    # Someone else assigns the ticket just as the chat is claimed.
+    :telemetry.attach(
+      "reassign-meanwhile",
+      repo.config()[:telemetry_prefix] ++ [:query],
+      fn _event, _measurements, %{query: query}, _config ->
+        if self() == test_pid and query =~ ~r/^UPDATE .*chat_sessions/ do
+          :telemetry.detach("reassign-meanwhile")
+          repo.update_all(tickets, set: [assigned_to: 901])
+          send(test_pid, :reassigned)
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("reassign-meanwhile") end)
+
+    assert {:ok, %{agent_id: 900}} = ChatSessionService.assign_agent(session, 900)
+    assert_received :reassigned
+    assert repo.get!(Escalated.Schemas.Ticket, ticket.id).assigned_to == 900
+  end
+
   test "a chat stays in the queue when its ticket cannot be assigned" do
     {ticket, session} = start_chat!()
     repo = Escalated.repo()

@@ -135,25 +135,16 @@ defmodule Escalated.Services.ChatSessionService do
   def assign_agent(session, agent_id) do
     Escalated.TicketVisibility.assert_record!(session)
     repo = Escalated.repo()
-    ticket = repo.get!(Ticket, session.ticket_id)
-
-    if not Escalated.TicketVisibility.can_assign?(ticket, agent_id),
-      do: Escalated.TicketVisibility.deny!()
-
-    now = DateTime.utc_now()
-
-    changeset =
-      ChatSession.changeset(session, %{
-        status: "active",
-        agent_id: agent_id,
-        agent_joined_at: now
-      })
+    attrs = %{agent_id: agent_id, agent_joined_at: DateTime.utc_now()}
 
     # The chat and its ticket are assigned together, or neither is.
     claimed =
       repo.transaction(fn ->
         with :ok <- take(session),
-             {:ok, updated} <- repo.update(changeset),
+             ticket = locked_ticket(session.ticket_id),
+             :ok <- check_assignable(ticket, agent_id),
+             current = repo.get!(ChatSession, session.id),
+             {:ok, updated} <- repo.update(ChatSession.changeset(current, attrs)),
              {:ok, assigned} <- repo.update(Ticket.changeset(ticket, %{assigned_to: agent_id})) do
           {updated, assigned}
         else
@@ -491,7 +482,7 @@ defmodule Escalated.Services.ChatSessionService do
   # Takes a waiting session in one conditional UPDATE, so only one agent can.
   # It sets the status only: tenancy and ticket visibility check the agent when
   # the record is updated, and refuse a bulk change of it.
-  defp take(%ChatSession{status: "waiting"} = session) do
+  defp take(session) do
     query = from(s in ChatSession.waiting(), where: s.id == ^session.id)
 
     case Escalated.repo().update_all(query, set: [status: "active"]) do
@@ -500,7 +491,22 @@ defmodule Escalated.Services.ChatSessionService do
     end
   end
 
-  defp take(_session), do: :ok
+  # The ticket as it is now, held until the transaction ends by a write that
+  # changes nothing: SQLite has no row locks.
+  defp locked_ticket(id) do
+    repo = Escalated.repo()
+
+    query = from(t in Ticket, where: t.id == ^id)
+    repo.update_all(query, set: [status: dynamic([t], t.status)])
+
+    repo.get!(Ticket, id)
+  end
+
+  defp check_assignable(ticket, agent_id) do
+    if Escalated.TicketVisibility.can_assign?(ticket, agent_id),
+      do: :ok,
+      else: Escalated.TicketVisibility.deny!()
+  end
 
   # Moves one session out of `query` to `status` in a single conditional
   # UPDATE. Only the run whose UPDATE changes the row goes on to end the chat,

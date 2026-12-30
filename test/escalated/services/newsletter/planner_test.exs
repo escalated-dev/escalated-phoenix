@@ -39,6 +39,24 @@ defmodule Escalated.Services.Newsletter.PlannerTest do
     assert newsletter.summary_total == 1
   end
 
+  test "a newsletter that cannot be planned does not hold up the others", %{repo: repo} do
+    rule = %{"field" => "inserted_at", "op" => ">", "value" => "not a date"}
+    broken = insert_list!(repo, %{kind: "dynamic", filter_json: %{"rules" => [rule]}})
+    past = DateTime.add(DateTime.utc_now(:second), -60)
+
+    [first, second] =
+      for list <- [broken, insert_list!(repo)] do
+        attrs = %{target_list_id: list.id, status: "scheduled", scheduled_at: past}
+        insert_newsletter!(repo, attrs)
+      end
+
+    log = ExUnit.CaptureLog.capture_log(fn -> Planner.plan_due() end)
+
+    assert log =~ "Newsletter ##{first.id} could not be started"
+    assert repo.get!(Newsletter, first.id).status == "scheduled"
+    assert repo.get!(Newsletter, second.id).status == "sending"
+  end
+
   test "a due newsletter starts once, and not after it was unscheduled", %{repo: repo} do
     list = insert_list!(repo)
     contact = insert_contact!(repo)

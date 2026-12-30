@@ -52,10 +52,18 @@ defmodule Escalated.Services.Newsletter.ClickLink do
         if newsletter.template_id, do: repo.get(NewsletterTemplate, newsletter.template_id)
 
       not changed_since?(newsletter, template, delivery) and
-        Renderer.links_to?(url, delivery, newsletter, contact, template)
+        links_to?(url, delivery, newsletter, contact, template)
     else
       _ -> false
     end
+  end
+
+  # The contact or theme may have changed so that the mail no longer renders;
+  # it then vouches for no link.
+  defp links_to?(url, delivery, newsletter, contact, template) do
+    Renderer.links_to?(url, delivery, newsletter, contact, template)
+  rescue
+    _ -> false
   end
 
   # A template edited after the mail went out no longer says what was in it.
