@@ -17,7 +17,8 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     Application.put_env(:escalated, :newsletter_markdown_renderer, & &1)
     newsletter = insert_newsletter!(repo, %{status: "sent", body_markdown: @body})
     contact = insert_contact!(repo)
-    now = DateTime.utc_now(:second)
+    # After everything a test sets up, however long that takes.
+    sent_at = DateTime.add(DateTime.utc_now(:second), 60)
 
     delivery =
       repo.insert!(%NewsletterDelivery{
@@ -26,8 +27,8 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
         email_at_send: contact.email,
         status: "sent",
         tracking_token: "tokABC123",
-        sent_at: now,
-        created_at: now
+        sent_at: sent_at,
+        created_at: sent_at
       })
 
     %{newsletter: newsletter, contact: contact, delivery: delivery}
@@ -108,6 +109,32 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     |> ctx.repo.update!()
 
     assert click(@other).status == 400
+  end
+
+  test "a newsletter changed after it was sent does not vouch for unsigned links", ctx do
+    ctx.newsletter
+    |> Ecto.Changeset.change(
+      body_markdown: ~s(<a href="#{@other}">Offer</a>),
+      updated_at: DateTime.add(ctx.delivery.sent_at, 60)
+    )
+    |> ctx.repo.update!()
+
+    assert click(@other).status == 400
+  end
+
+  test "a contact changed after the mail was sent does not vouch for unsigned links", ctx do
+    ctx.newsletter
+    |> Ecto.Changeset.change(body_markdown: ~s(<a href="#{@other}{{contact.name}}">Offer</a>))
+    |> ctx.repo.update!()
+
+    contact = ctx.repo.update!(Ecto.Changeset.change(ctx.contact, name: "oslo"))
+    assert get_resp_header(click(@other <> "oslo"), "location") == [@other <> "oslo"]
+
+    contact
+    |> Ecto.Changeset.change(name: "rome", updated_at: DateTime.add(ctx.delivery.sent_at, 60))
+    |> ctx.repo.update!()
+
+    assert click(@other <> "rome").status == 400
   end
 
   test "an unsigned link of a newsletter that no longer renders is unavailable", ctx do

@@ -13,7 +13,7 @@ defmodule Escalated.Channels.ChatBroadcastTest do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Escalated.Schemas.{AgentProfile, ChatRoutingRule, ChatSession}
+  alias Escalated.Schemas.{AgentProfile, ChatRoutingRule, ChatSession, Department}
   alias Escalated.Services.ChatSessionService
   alias Escalated.Test.GuestAccessHelpers
 
@@ -115,7 +115,9 @@ defmodule Escalated.Channels.ChatBroadcastTest do
     assert %{status: "waiting", agent_id: nil} = ChatSessionService.find_by_ticket(ticket.id)
   end
 
-  test "a guest chat accepted while it is being routed answers with that agent" do
+  # Routes chats to 900, and has 901 accept the chat when `event` is announced,
+  # which is just before routing.
+  defp accept_on!(event) do
     repo = Escalated.repo()
 
     for id <- [900, 901] do
@@ -125,10 +127,9 @@ defmodule Escalated.Channels.ChatBroadcastTest do
     rule = %{name: "Chat", agent_ids: [900]}
     repo.insert!(ChatRoutingRule.changeset(%ChatRoutingRule{}, rule))
 
-    hook = %{url: "https://example.test/hook", events: ["chat.started"], active: true}
+    hook = %{url: "https://example.test/hook", events: [event], active: true}
     {:ok, _} = Escalated.Webhooks.create(repo, hook)
 
-    # The webhook for the new chat goes out before routing: 901 accepts it then.
     Application.put_env(:escalated, :webhook_sync, true)
 
     Application.put_env(:escalated, :webhook_http_client, fn _url, _headers, _body ->
@@ -141,7 +142,20 @@ defmodule Escalated.Channels.ChatBroadcastTest do
       Application.delete_env(:escalated, :webhook_sync)
       Application.delete_env(:escalated, :webhook_http_client)
     end)
+  end
 
+  test "a transferred chat accepted while it is being routed answers with that agent" do
+    {_ticket, session} = start_chat!()
+    {:ok, active} = ChatSessionService.assign_agent(session, 900)
+    department = Escalated.repo().insert!(%Department{name: "Billing", slug: "billing"})
+    accept_on!("chat.transferred")
+
+    assert {:ok, %{status: "active", agent_id: 901}} =
+             ChatSessionService.transfer_session(active, to_department_id: department.id)
+  end
+
+  test "a guest chat accepted while it is being routed answers with that agent" do
+    accept_on!("chat.started")
     GuestAccessHelpers.configure()
     proof = GuestAccessHelpers.proof("visitor@example.test", "chat")
     guest = %{guest_email: "visitor@example.test", message: "Hello"}

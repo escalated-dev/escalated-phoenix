@@ -30,68 +30,53 @@ defmodule Escalated.Channels.TicketChannel do
   alias Escalated.Schemas.Ticket
 
   @impl true
-  def join(topic, params, socket) do
+  def join(topic, _params, socket) do
     TenantSocket.run(
       socket,
       fn ->
-        topic
-        |> TenantSocket.canonical_topic()
-        |> do_join(params, socket)
-        |> TenantSocket.remember(topic)
+        case topic |> TenantSocket.canonical_topic() |> access(socket) do
+          {:error, reason} -> {:error, %{reason: reason}}
+          _ -> TenantSocket.remember({:ok, socket}, topic)
+        end
       end,
       {:error, %{reason: "unauthorized"}}
     )
   end
 
-  defp do_join("escalated:tickets", _params, socket) do
-    if authorized_agent?(socket) do
-      {:ok, socket}
-    else
-      {:error, %{reason: "unauthorized"}}
+  # Who the socket is to the topic: `:agent`, `:requester` or an error.
+  defp access("escalated:tickets", socket) do
+    if authorized_agent?(socket), do: :agent, else: {:error, "unauthorized"}
+  end
+
+  # Allow agents and the ticket's requester. Being signed in is not enough:
+  # the topic carries every event for the ticket.
+  defp access("escalated:ticket:" <> ticket_id, socket) do
+    scoped? = Escalated.Tenancy.enabled?() or Escalated.TicketVisibility.enabled?()
+
+    cond do
+      scoped? and is_nil(find_ticket(ticket_id)) -> {:error, "unauthorized"}
+      authorized_agent?(socket) -> :agent
+      requester?(ticket_id, socket.assigns[:current_user]) -> :requester
+      true -> {:error, "unauthorized"}
     end
   end
 
-  defp do_join("escalated:ticket:" <> ticket_id, _params, socket) do
-    # Allow agents and the ticket's requester. Being signed in is not enough:
-    # the topic carries every event for the ticket.
-    if Escalated.Tenancy.enabled?() or Escalated.TicketVisibility.enabled?() do
-      with %Ticket{} = ticket <- find_ticket(ticket_id),
-           true <-
-             authorized_agent?(socket) or requester_ticket?(ticket, socket.assigns[:current_user]) do
-        {:ok, socket}
-      else
-        _ -> {:error, %{reason: "unauthorized"}}
-      end
-    else
-      if authorized_agent?(socket) || requester?(ticket_id, socket.assigns[:current_user]),
-        do: {:ok, socket},
-        else: {:error, %{reason: "unauthorized"}}
-    end
+  defp access("escalated:agent:" <> agent_id, socket) do
+    own? = to_string(Escalated.TicketAccess.user_id(socket.assigns[:current_user])) == agent_id
+    if own? and authorized_agent?(socket), do: :agent, else: {:error, "unauthorized"}
   end
 
-  defp do_join("escalated:agent:" <> agent_id, _params, socket) do
-    user = socket.assigns[:current_user]
-
-    if authorized_agent?(socket) && to_string(Map.get(user, :id, Map.get(user, "id"))) == agent_id do
-      {:ok, socket}
-    else
-      {:error, %{reason: "unauthorized"}}
-    end
-  end
-
-  defp do_join(_topic, _params, _socket) do
-    {:error, %{reason: "invalid topic"}}
-  end
+  defp access(_topic, _socket), do: {:error, "invalid topic"}
 
   @impl true
   def handle_in(_event, _payload, socket) do
-    deliver(socket, fn -> {:noreply, socket} end)
+    deliver(socket, fn _access -> {:noreply, socket} end)
   end
 
   @impl true
   def handle_info(%{event: event, payload: payload}, socket) do
-    deliver(socket, fn ->
-      if authorized_agent?(socket) do
+    deliver(socket, fn access ->
+      if access == :agent do
         if TenantSocket.visible_payload?(payload), do: push(socket, event, payload)
       else
         case customer_payload(event, payload, socket.assigns[:current_user]) do
@@ -108,17 +93,15 @@ defmodule Escalated.Channels.TicketChannel do
     TenantSocket.run(
       socket,
       fn ->
-        if joined_access?(socket),
-          do: callback.(),
-          else: {:stop, :normal, socket}
+        topic = socket |> TenantSocket.joined_topic() |> TenantSocket.canonical_topic()
+
+        case access(topic, socket) do
+          {:error, _} -> {:stop, :normal, socket}
+          access -> callback.(access)
+        end
       end,
       {:stop, :normal, socket}
     )
-  end
-
-  defp joined_access?(socket) do
-    topic = socket |> TenantSocket.joined_topic() |> TenantSocket.canonical_topic()
-    match?({:ok, _}, do_join(topic, %{}, socket))
   end
 
   # Private
@@ -130,7 +113,7 @@ defmodule Escalated.Channels.TicketChannel do
 
   defp requester?(ticket_id, user) do
     case find_ticket(ticket_id) do
-      %Ticket{} = ticket -> requester_ticket?(ticket, user)
+      %Ticket{} = ticket -> Escalated.TicketAccess.requester?(ticket, user)
       _ -> false
     end
   end
@@ -144,8 +127,6 @@ defmodule Escalated.Channels.TicketChannel do
       _ -> nil
     end
   end
-
-  defp requester_ticket?(ticket, user), do: Escalated.TicketAccess.requester?(ticket, user)
 
   # Generic ticket events include internal notes and host-defined action data.
   # Requesters get only the small public update contract, never raw payloads.

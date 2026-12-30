@@ -47,10 +47,18 @@ defmodule Escalated.Services.TwoFactorService do
   def must_enrol?(nil), do: false
 
   def must_enrol?(user) do
-    required?() and Escalated.Permissions.agent?(user) and is_nil(confirmed_for(user))
+    required?() and Escalated.Permissions.agent?(user) and not enrolled?(user)
   end
 
   # ---- Enrolments -------------------------------------------------------------
+
+  @doc "Whether the user has a confirmed enrolment, without loading its secrets."
+  def enrolled?(user) do
+    id = user_id(user)
+
+    not is_nil(id) and
+      repo().exists?(from(t in TwoFactor, where: t.user_id == ^id and t.is_enabled == true))
+  end
 
   @doc "The user's confirmed enrolment, or nil."
   def confirmed_for(nil), do: nil

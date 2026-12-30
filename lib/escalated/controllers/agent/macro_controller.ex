@@ -61,10 +61,5 @@ defmodule Escalated.Controllers.Agent.MacroController do
     slug && {:missing, slug}
   end
 
-  defp current_agent_id(conn) do
-    case conn.assigns[:current_user] do
-      %{id: id} -> id
-      _ -> nil
-    end
-  end
+  defp current_agent_id(conn), do: Escalated.TicketAccess.user_id(conn.assigns[:current_user])
 end

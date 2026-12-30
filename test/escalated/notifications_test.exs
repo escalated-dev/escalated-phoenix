@@ -32,6 +32,7 @@ defmodule Escalated.NotificationsTest do
     :user_repo,
     :user_schema,
     :agent_check,
+    :access_user_resolver,
     :email_domain,
     :email_inbound_secret,
     :from_email,
@@ -246,6 +247,21 @@ defmodule Escalated.NotificationsTest do
 
       {:ok, _} = TicketService.reply(ticket, %{body: "Soon", author_id: 999_999})
       assert Enum.map(mails(), & &1.to) == ["cara@example.com"]
+    end
+
+    test "an assignee whose staff role comes from the host's resolver is told",
+         %{customer: customer, agent: %{id: id} = agent} do
+      ticket = ticket!(customer, assigned_to: id)
+      agent |> Ecto.Changeset.change(is_agent: false) |> HostTestRepo.update!()
+
+      Application.put_env(:escalated, :access_user_resolver, fn
+        ^id -> %{id: id, is_agent: true}
+        _ -> nil
+      end)
+
+      mails()
+      {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert [%{to: "ali@example.com"}] = mails()
     end
 
     test "followers hear about replies they did not write",

@@ -162,6 +162,43 @@ defmodule Escalated.TwoFactorEnforcementTest do
     assert joined?.(%{})
   end
 
+  test "a realtime event checks the enrolment once, without its secrets" do
+    alias Escalated.Channels.TicketChannel
+    agent = staff!(:agent)
+    enrol!(agent)
+    on!()
+
+    source = TwoFactor.__schema__(:source)
+    test = self()
+
+    :telemetry.attach(
+      "enrolment-queries",
+      repo().config()[:telemetry_prefix] ++ [:query],
+      fn _, _, meta, _ ->
+        if self() == test and meta.source == source, do: send(test, {:enrolment, meta.query})
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("enrolment-queries") end)
+
+    socket = %Phoenix.Socket{
+      assigns: %{current_user: agent},
+      topic: "escalated:tickets",
+      joined: true,
+      transport_pid: self(),
+      serializer: Phoenix.ChannelTest.NoopSerializer
+    }
+
+    event = %{event: "ticket:updated", payload: %{ticket_id: 1}}
+    assert {:noreply, _} = TicketChannel.handle_info(event, socket)
+    assert_received %Phoenix.Socket.Message{event: "ticket:updated"}
+
+    assert_received {:enrolment, query}
+    refute query =~ "secret"
+    refute_received {:enrolment, _}
+  end
+
   test "off: an enrolled user is not challenged and the routes answer 404" do
     refute AccessFeatures.two_factor?()
     admin = staff!(:admin)

@@ -261,6 +261,8 @@ defmodule Escalated.Services.ChatSessionService do
          {:ok, assigned} <- assign_agent(session, agent_id) do
       assigned
     else
+      # Someone accepted it first, or it stays in the queue.
+      {:error, _} -> Escalated.repo().get!(ChatSession, session.id)
       _ -> session
     end
   end

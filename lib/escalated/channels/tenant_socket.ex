@@ -45,7 +45,7 @@ defmodule Escalated.Channels.TenantSocket do
       not Escalated.AccessFeatures.two_factor?() ->
         false
 
-      TwoFactorService.confirmed_for(user) ->
+      TwoFactorService.enrolled?(user) ->
         # Known only when the host's connect/3 passes the session on.
         case socket.assigns[:escalated_session] do
           nil -> false
@@ -53,7 +53,7 @@ defmodule Escalated.Channels.TenantSocket do
         end
 
       true ->
-        TwoFactorService.must_enrol?(user)
+        TwoFactorService.required?()
     end
   end
 

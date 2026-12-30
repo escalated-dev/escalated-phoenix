@@ -438,6 +438,17 @@ defmodule Escalated.RolesPermissionsEnforcementTest do
     assert visit(:post, path, other, %{}).status == 404
     assert repo().get!(Ticket, ticket.id).priority == ticket.priority
     assert visit(:post, path, owner, %{}).status == 200
+
+    # A host may keep its current user as a map with string keys.
+    conn =
+      conn(:post, path)
+      |> assign(:current_user, %{"id" => owner.id, "is_agent" => true})
+      |> Escalated.Controllers.Agent.MacroController.apply(%{
+        "ticket_id" => ticket.id,
+        "macro_id" => macro.id
+      })
+
+    assert conn.status == 200
   end
 
   test "an API token cannot be made for, or widened to, more than its maker may do" do

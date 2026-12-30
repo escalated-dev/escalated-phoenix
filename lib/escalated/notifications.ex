@@ -322,7 +322,7 @@ defmodule Escalated.Notifications do
       %{email: email} = user ->
         case present(email) do
           nil -> nil
-          email -> %{email: email, user_id: id, staff?: staff?(user, id)}
+          email -> %{email: email, user_id: id, staff?: staff?(user)}
         end
 
       _ ->
@@ -331,7 +331,9 @@ defmodule Escalated.Notifications do
   end
 
   # Checked as the host resolves its users too, when it does.
-  defp staff?(user, id) do
+  defp staff?(user) do
+    id = Escalated.TicketAccess.user_id(user)
+
     Escalated.Permissions.agent?(user) or
       Escalated.Permissions.agent?(Escalated.TicketVisibility.load_user(id))
   end
