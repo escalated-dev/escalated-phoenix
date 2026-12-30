@@ -134,7 +134,7 @@ defmodule Escalated.TwoFactorEnforcementTest do
     agent = staff!(:agent)
 
     joined? = fn assigns ->
-      socket = %Phoenix.Socket{assigns: Map.put(assigns, :current_user, agent)}
+      socket = %Phoenix.Socket{assigns: Map.put_new(assigns, :current_user, agent)}
 
       results = [
         ChatChannel.join("escalated:chat:queue", %{}, socket),
@@ -160,6 +160,11 @@ defmodule Escalated.TwoFactorEnforcementTest do
     assert joined?.(%{escalated_session: passed})
     refute joined?.(%{escalated_session: Map.put(passed, "user_token", "login-2")})
     assert joined?.(%{})
+
+    # A host may keep its current user as a map with string keys.
+    string_keyed = %{"id" => agent.id, "is_agent" => true}
+    refute joined?.(%{current_user: string_keyed, escalated_session: login})
+    assert joined?.(%{current_user: string_keyed, escalated_session: passed})
   end
 
   test "a realtime event checks the enrolment once, without its secrets" do

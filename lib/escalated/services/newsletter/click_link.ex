@@ -51,9 +51,10 @@ defmodule Escalated.Services.Newsletter.ClickLink do
       template =
         if newsletter.template_id, do: repo.get(NewsletterTemplate, newsletter.template_id)
 
-      body_template = if is_nil(newsletter.body_markdown), do: template
+      # The template counts when the body or the theme comes from it.
+      used = if is_nil(newsletter.body_markdown) or is_nil(newsletter.theme), do: template
 
-      not changed_since?([newsletter, contact, body_template], delivery) and
+      not changed_since?([newsletter, contact, used], delivery) and
         links_to?(url, delivery, newsletter, contact, template)
     else
       _ -> false

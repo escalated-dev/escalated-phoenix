@@ -111,6 +111,25 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
     assert click(@other).status == 400
   end
 
+  test "a changed template that gives only the theme does not vouch for unsigned links", ctx do
+    sent_at = ctx.delivery.sent_at
+
+    template =
+      ctx.repo.insert!(%NewsletterTemplate{name: "T", body_markdown: "", updated_at: sent_at})
+
+    ctx.newsletter
+    |> Ecto.Changeset.change(theme: nil, template_id: template.id)
+    |> ctx.repo.update!()
+
+    assert get_resp_header(click(@link), "location") == [@link]
+
+    template
+    |> Ecto.Changeset.change(theme: "other", updated_at: DateTime.add(sent_at, 60))
+    |> ctx.repo.update!()
+
+    assert click(@link).status == 400
+  end
+
   test "a newsletter changed after it was sent does not vouch for unsigned links", ctx do
     ctx.newsletter
     |> Ecto.Changeset.change(

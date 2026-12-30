@@ -91,7 +91,7 @@ defmodule Escalated.Controllers.TicketDesk do
 
   @doc "Apply a macro the user may see to the ticket."
   def apply_macro(conn, %{"reference" => reference} = params, scope) do
-    user_id = conn.assigns[:current_user].id
+    user_id = Escalated.TicketAccess.user_id(conn.assigns[:current_user])
 
     with_ticket(conn, reference, fn ticket ->
       macro =
@@ -115,7 +115,7 @@ defmodule Escalated.Controllers.TicketDesk do
 
     case MacroService.missing_permission(macro, user) do
       nil ->
-        MacroService.apply(Escalated.repo(), macro, ticket, user.id)
+        MacroService.apply(Escalated.repo(), macro, ticket, Escalated.TicketAccess.user_id(user))
 
         conn
         |> put_flash(:info, "Macro \"#{macro.name}\" applied.")

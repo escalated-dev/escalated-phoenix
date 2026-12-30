@@ -52,11 +52,12 @@ defmodule Escalated.Channels.TicketChannel do
   # the topic carries every event for the ticket.
   defp access("escalated:ticket:" <> ticket_id, socket) do
     scoped? = Escalated.Tenancy.enabled?() or Escalated.TicketVisibility.enabled?()
+    ticket = if scoped?, do: find_ticket(ticket_id)
 
     cond do
-      scoped? and is_nil(find_ticket(ticket_id)) -> {:error, "unauthorized"}
+      scoped? and is_nil(ticket) -> {:error, "unauthorized"}
       authorized_agent?(socket) -> :agent
-      requester?(ticket_id, socket.assigns[:current_user]) -> :requester
+      requester?(ticket || find_ticket(ticket_id), socket) -> :requester
       true -> {:error, "unauthorized"}
     end
   end
@@ -106,17 +107,10 @@ defmodule Escalated.Channels.TicketChannel do
 
   # Private
 
-  # True when `user` requested the ticket the topic names. A topic id that is
-  # not a number, or names no ticket, names no requester. Ids are compared as
-  # strings: the column follows :user_key_type, the host's id its own schema.
-  defp requester?(_ticket_id, user) when not is_map(user), do: false
-
-  defp requester?(ticket_id, user) do
-    case find_ticket(ticket_id) do
-      %Ticket{} = ticket -> Escalated.TicketAccess.requester?(ticket, user)
-      _ -> false
-    end
-  end
+  # True when the socket's user requested the ticket the topic names. A topic
+  # id that is not a number, or names no ticket, names no requester.
+  defp requester?(ticket, socket),
+    do: Escalated.TicketAccess.requester?(ticket, socket.assigns[:current_user])
 
   defp find_ticket(ticket_id) do
     with {id, ""} when id > 0 and id <= 9_223_372_036_854_775_807 <- Integer.parse(ticket_id),

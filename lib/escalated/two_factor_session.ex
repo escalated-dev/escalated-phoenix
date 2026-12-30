@@ -64,7 +64,7 @@ defmodule Escalated.TwoFactorSession do
       not String.starts_with?(path, "//") and not String.contains?(path, "\\")
   end
 
-  defp user_key(user), do: user |> Map.get(:id) |> to_string()
+  defp user_key(user), do: user |> Escalated.TicketAccess.user_id() |> to_string()
 
   defp login(session) do
     case session[login_session_key()] do

@@ -335,7 +335,8 @@ defmodule Escalated.Notifications do
     id = Escalated.TicketAccess.user_id(user)
 
     Escalated.Permissions.agent?(user) or
-      Escalated.Permissions.agent?(Escalated.TicketVisibility.load_user(id))
+      (is_function(Escalated.config(:access_user_resolver), 1) and
+         Escalated.Permissions.agent?(Escalated.TicketVisibility.load_user(id)))
   end
 
   defp user_email(id) do

@@ -369,8 +369,7 @@ defmodule Escalated.Services.TwoFactorService do
     end
   end
 
-  defp user_id(user) when is_map(user), do: Map.get(user, :id)
-  defp user_id(_), do: nil
+  defp user_id(user), do: Escalated.TicketAccess.user_id(user)
 
   defp truthy?(value), do: value in [true, 1, "1", "true", "TRUE", "True", "on", "yes"]
 
