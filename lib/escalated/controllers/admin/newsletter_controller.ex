@@ -61,16 +61,19 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
 
     # A dispatch run must not see it as sending before it has its deliveries.
     saved =
-      repo.transaction(fn ->
-        case repo.insert(Newsletter.changeset(%Newsletter{}, attrs)) do
-          {:ok, newsletter} ->
-            if data.status == "sending", do: Planner.plan(newsletter)
-            newsletter
+      repo.transaction(
+        fn ->
+          case repo.insert(Newsletter.changeset(%Newsletter{}, attrs)) do
+            {:ok, newsletter} ->
+              if data.status == "sending", do: Planner.plan(newsletter)
+              newsletter
 
-          {:error, cs} ->
-            repo.rollback(cs)
-        end
-      end)
+            {:error, cs} ->
+              repo.rollback(cs)
+          end
+        end,
+        timeout: :infinity
+      )
 
     case saved do
       {:ok, newsletter} ->
@@ -227,24 +230,27 @@ defmodule Escalated.Controllers.Admin.NewsletterController do
   defp save_changes(conn, id, data) do
     repo = Escalated.repo()
 
-    repo.transaction(fn ->
-      # Holds the row with a write that changes nothing; SQLite has no row locks.
-      repo.update_all(from(n in Newsletter, where: n.id == ^id),
-        set: [status: dynamic([n], n.status)]
-      )
+    repo.transaction(
+      fn ->
+        # Holds the row with a write that changes nothing; SQLite has no row locks.
+        repo.update_all(from(n in Newsletter, where: n.id == ^id),
+          set: [status: dynamic([n], n.status)]
+        )
 
-      newsletter = repo.get(Newsletter, id)
+        newsletter = repo.get(Newsletter, id)
 
-      with :ok <- editable(newsletter),
-           :ok <- may_save(conn, newsletter.status, data.status),
-           :ok <- mail_ready(data.status),
-           {:ok, updated} <- repo.update(Newsletter.changeset(newsletter, data)) do
-        if data.status == "sending", do: Planner.plan(updated)
-        updated
-      else
-        {:error, reason} -> repo.rollback(reason)
-      end
-    end)
+        with :ok <- editable(newsletter),
+             :ok <- may_save(conn, newsletter.status, data.status),
+             :ok <- mail_ready(data.status),
+             {:ok, updated} <- repo.update(Newsletter.changeset(newsletter, data)) do
+          if data.status == "sending", do: Planner.plan(updated)
+          updated
+        else
+          {:error, reason} -> repo.rollback(reason)
+        end
+      end,
+      timeout: :infinity
+    )
   end
 
   defp editable(nil), do: {:error, :not_found}

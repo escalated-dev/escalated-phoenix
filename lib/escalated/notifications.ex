@@ -307,26 +307,22 @@ defmodule Escalated.Notifications do
 
   # Assignees, who may have left the staff since.
   defp agent_addresses(ticket, ids),
-    do: ticket |> follower_addresses(ids) |> Enum.filter(&(&1 && &1.staff?))
+    do: ticket |> follower_addresses(ids) |> Enum.filter(& &1.staff?)
 
   defp follower_addresses(ticket, ids) do
     ids = ids |> Enum.reject(&is_nil/1) |> Enum.map(&to_string/1) |> Enum.uniq()
+    users = ids |> Enum.map(&load_user/1) |> Enum.reject(&is_nil/1)
 
-    ticket
-    |> Escalated.TicketVisibility.recipients(ids)
-    |> Enum.map(&user_recipient/1)
-  end
+    # The host's resolver is asked with the id as the user schema has it, here
+    # and in staff?/1.
+    user_ids = Enum.map(users, &Escalated.TicketAccess.user_id/1)
+    visible = Escalated.TicketVisibility.recipients(ticket, user_ids)
 
-  defp user_recipient(id) do
-    case load_user(id) do
-      %{email: email} = user ->
-        case present(email) do
-          nil -> nil
-          email -> %{email: email, user_id: id, staff?: staff?(user)}
-        end
-
-      _ ->
-        nil
+    for user <- users,
+        id = Escalated.TicketAccess.user_id(user),
+        id in visible,
+        email = present(Map.get(user, :email)) do
+      %{email: email, user_id: to_string(id), staff?: staff?(user)}
     end
   end
 

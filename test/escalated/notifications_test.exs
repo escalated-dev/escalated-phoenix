@@ -33,6 +33,7 @@ defmodule Escalated.NotificationsTest do
     :user_schema,
     :agent_check,
     :access_user_resolver,
+    :visibility,
     :email_domain,
     :email_inbound_secret,
     :from_email,
@@ -261,6 +262,22 @@ defmodule Escalated.NotificationsTest do
 
       mails()
       {:ok, _} = TicketService.reply(ticket, %{body: "Any news?", author_id: customer.id})
+      assert [%{to: "ali@example.com"}] = mails()
+    end
+
+    test "the host's resolver gets the user's own id with ticket visibility on",
+         %{customer: customer, agent: %{id: id}} do
+      ticket = ticket!(customer, assigned_to: id)
+
+      Application.put_env(:escalated, :access_user_resolver, fn
+        ^id -> %{id: id, is_agent: true, is_admin: true}
+        _ -> nil
+      end)
+
+      Application.put_env(:escalated, :visibility, :department)
+      mails()
+
+      Escalated.Notifications.notify("ticket.assigned", %{ticket: ticket, agent_id: id})
       assert [%{to: "ali@example.com"}] = mails()
     end
 

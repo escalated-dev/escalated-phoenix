@@ -26,19 +26,23 @@ defmodule Escalated.Services.Newsletter.Planner do
   @doc """
   Starts one scheduled newsletter if it is still due. A single conditional
   UPDATE decides that, so two runs cannot both start it, and one that was
-  edited or unscheduled since it was listed is left alone.
+  edited or unscheduled since it was listed is left alone. No time limit: a
+  large audience takes long, and a rollback would only start over.
   """
   def start_scheduled(id, now \\ DateTime.utc_now(:second)) do
     repo = Escalated.repo()
 
-    repo.transaction(fn ->
-      query = from(n in due(now), where: n.id == ^id)
+    repo.transaction(
+      fn ->
+        query = from(n in due(now), where: n.id == ^id)
 
-      case repo.update_all(query, set: [status: "sending"]) do
-        {1, _} -> Newsletter |> repo.get!(id) |> plan()
-        _ -> :skipped
-      end
-    end)
+        case repo.update_all(query, set: [status: "sending"]) do
+          {1, _} -> Newsletter |> repo.get!(id) |> plan()
+          _ -> :skipped
+        end
+      end,
+      timeout: :infinity
+    )
   end
 
   defp due(now) do
