@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5] - 2027-01-02
+
 ### Security
 
 - The agent, admin and bulk assign actions accept only people the ticket can be assigned to, as the API does. They accepted any user id, including a customer's.
