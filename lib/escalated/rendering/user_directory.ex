@@ -86,7 +86,12 @@ defmodule Escalated.Rendering.UserDirectory do
   so being in one does not decide this.
   """
   def assignable?(ticket, id) when is_integer(id) or (is_binary(id) and id != "") do
-    staff?(find_user(id)) and TicketVisibility.can_assign?(ticket, id)
+    user = if host_key?(id), do: TicketVisibility.load_user(id)
+    staff?(user) and TicketVisibility.can_assign?(ticket, id)
+  rescue
+    # A number that a column of the host or the package is too small for, such
+    # as 2^31 in a 32-bit one.
+    DBConnection.EncodeError -> false
   end
 
   def assignable?(_ticket, _id), do: false
@@ -94,13 +99,6 @@ defmodule Escalated.Rendering.UserDirectory do
   # With tenancy on, a write takes only someone who passes the agent gate.
   defp staff?(user) do
     Permissions.agent?(user) or (not Escalated.Tenancy.enabled?() and Permissions.admin?(user))
-  end
-
-  defp find_user(id) do
-    if host_key?(id), do: TicketVisibility.load_user(id)
-  rescue
-    # A number the column is too small for, such as 2^31 in a 32-bit one.
-    DBConnection.EncodeError -> nil
   end
 
   @max_integer_key 9_223_372_036_854_775_807
@@ -112,6 +110,7 @@ defmodule Escalated.Rendering.UserDirectory do
     type = if schema, do: schema.__schema__(:type, :id)
 
     cond do
+      is_binary(id) and String.contains?(id, <<0>>) -> false
       is_nil(type) -> true
       # Any text casts to :binary_id; only a UUID in text form can be looked up.
       type == :binary_id -> is_binary(id) and match?({:ok, _}, Ecto.UUID.dump(id))

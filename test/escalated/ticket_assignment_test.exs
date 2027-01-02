@@ -34,6 +34,7 @@ defmodule Escalated.TicketAssignmentTest do
             999_999,
             "nobody",
             "9223372036854775808",
+            "1\0",
             Integer.pow(10, 30),
             %{"a" => 1}
           ] do
