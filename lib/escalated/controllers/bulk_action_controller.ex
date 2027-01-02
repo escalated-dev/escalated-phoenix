@@ -16,8 +16,9 @@ defmodule Escalated.Controllers.BulkActionController do
   import Plug.Conn
   import Ecto.Query
 
+  alias Escalated.Controllers.TicketDesk
   alias Escalated.Schemas.{Department, Ticket}
-  alias Escalated.Services.{AssignmentService, TicketService, TicketStatusService}
+  alias Escalated.Services.{TicketService, TicketStatusService}
 
   require Logger
 
@@ -122,7 +123,7 @@ defmodule Escalated.Controllers.BulkActionController do
   end
 
   defp change(ticket, "assign", value, actor_id),
-    do: AssignmentService.assign(ticket, value, actor_id: actor_id)
+    do: TicketDesk.assign(ticket, value, actor_id: actor_id)
 
   defp change(ticket, "tags", value, actor_id) do
     case value |> List.wrap() |> parse_ids() do

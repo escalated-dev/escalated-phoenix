@@ -11,7 +11,9 @@ defmodule Escalated.Rendering.UserDirectory do
   """
   import Ecto.Query, only: [from: 2]
 
+  alias Escalated.Permissions
   alias Escalated.Services.MentionService
+  alias Escalated.TicketVisibility
 
   @agent_limit 500
 
@@ -73,9 +75,51 @@ defmodule Escalated.Rendering.UserDirectory do
   """
   def assignable_agents(ticket) do
     agents()
-    |> Enum.filter(&Escalated.TicketVisibility.can_assign?(ticket, &1.id))
+    |> Enum.filter(&TicketVisibility.can_assign?(ticket, &1.id))
     |> Enum.map(&Map.take(&1, [:id, :name]))
   end
+
+  @doc """
+  Whether `ticket` can be assigned to the user with `id`: someone who passes
+  the staff gates (`Escalated.Permissions`) and whom the ticket is not kept
+  from. The pickers above only narrow their list with the columns the host has,
+  so being in one does not decide this.
+  """
+  def assignable?(ticket, id) when is_integer(id) or (is_binary(id) and id != "") do
+    user = if host_key?(id), do: TicketVisibility.load_user(id)
+    staff?(user) and TicketVisibility.can_assign?(ticket, id)
+  rescue
+    # A number that a column of the host or the package is too small for, such
+    # as 2^31 in a 32-bit one.
+    DBConnection.EncodeError -> false
+  end
+
+  def assignable?(_ticket, _id), do: false
+
+  # With tenancy on, a write takes only someone who passes the agent gate.
+  defp staff?(user) do
+    Permissions.agent?(user) or (not Escalated.Tenancy.enabled?() and Permissions.admin?(user))
+  end
+
+  @max_integer_key 9_223_372_036_854_775_807
+
+  # Whether `id` can be looked up at all: what is no key of the host's table,
+  # or a number too large for one, raises in the query.
+  defp host_key?(id) do
+    schema = Escalated.config(:user_schema)
+    type = if schema, do: schema.__schema__(:type, :id)
+
+    cond do
+      is_binary(id) and String.contains?(id, <<0>>) -> false
+      is_nil(type) -> true
+      # Any text casts to :binary_id; only a UUID in text form can be looked up.
+      type == :binary_id -> is_binary(id) and match?({:ok, _}, Ecto.UUID.dump(id))
+      true -> schema |> cast_key(id) |> usable_key?()
+    end
+  end
+
+  defp usable_key?([key]) when is_integer(key), do: abs(key) <= @max_integer_key
+  defp usable_key?(keys), do: keys != []
 
   @doc "A host user struct or map as `%{id, name, email}`."
   def person(user) do

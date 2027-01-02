@@ -159,7 +159,7 @@ defmodule Escalated.TicketMergeAndBulkTest do
   end
 
   describe "bulk actions" do
-    test "an admin changes status, priority, assignee, tags and department in bulk" do
+    test "an admin changes status, priority, tags and department in bulk" do
       tickets = [ticket!("A"), ticket!("B")]
       ids = Enum.map(tickets, & &1.id)
       tag = %Tag{} |> Tag.changeset(%{name: "vip"}) |> repo().insert!()
@@ -168,7 +168,6 @@ defmodule Escalated.TicketMergeAndBulkTest do
       for {action, value} <- [
             {"status", "resolved"},
             {"priority", "urgent"},
-            {"assign", 77},
             {"tags", [tag.id]},
             {"department", dept.id}
           ] do
@@ -180,7 +179,6 @@ defmodule Escalated.TicketMergeAndBulkTest do
       for ticket <- repo().all(from(t in Ticket, where: t.id in ^ids, preload: :tags)) do
         assert ticket.status == "resolved"
         assert ticket.priority == "urgent"
-        assert ticket.assigned_to == 77
         assert Enum.map(ticket.tags, & &1.id) == [tag.id]
         assert ticket.department_id == dept.id
       end

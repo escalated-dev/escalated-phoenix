@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The agent, admin and bulk assign actions accept only people the ticket can be assigned to, as the API does. They accepted any user id, including a customer's.
+
+### Fixed
+
+- Newsletter click links with more than one query parameter open the right address. The `&` between parameters arrived as `&amp;`. Mail that has already been sent keeps its links as they are.
+- Confirming a two-factor setup that another request has just replaced says there is no pending setup. It ended in an error page.
+- Assigning a ticket through the API finds every agent on sites with more than 500 of them.
+
 ## [0.3.4] - 2026-12-30
 
 ### Security

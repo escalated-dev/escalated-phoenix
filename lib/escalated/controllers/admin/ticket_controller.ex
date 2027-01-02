@@ -5,11 +5,11 @@ defmodule Escalated.Controllers.Admin.TicketController do
   use Phoenix.Controller, formats: [:html, :json]
   import Plug.Conn
 
-  alias Escalated.Controllers.TicketDesk
+  alias Escalated.Controllers.{FormResponse, TicketDesk}
   alias Escalated.Rendering.{UIRenderer, UserDirectory}
   alias Escalated.Schemas.Department
   alias Escalated.Serializers.TicketSerializer
-  alias Escalated.Services.{AssignmentService, TicketService}
+  alias Escalated.Services.TicketService
 
   def index(conn, params) do
     UIRenderer.render_page(
@@ -110,21 +110,14 @@ defmodule Escalated.Controllers.Admin.TicketController do
     user = conn.assigns[:current_user]
 
     with ticket when not is_nil(ticket) <- TicketService.find(reference) do
-      result =
-        case params["agent_id"] do
-          nil -> AssignmentService.unassign(ticket, actor_id: user.id)
-          "" -> AssignmentService.unassign(ticket, actor_id: user.id)
-          agent_id -> AssignmentService.assign(ticket, agent_id, actor_id: user.id)
-        end
-
-      case result do
+      case TicketDesk.assign(ticket, params["agent_id"], actor_id: user.id) do
         {:ok, _} ->
           conn
           |> put_flash(:info, "Assignment updated.")
           |> redirect(to: admin_ticket_path(conn, ticket))
 
         {:error, cs} ->
-          conn |> put_status(422) |> Phoenix.Controller.json(%{errors: format_errors(cs)})
+          FormResponse.invalid(conn, cs, admin_ticket_path(conn, ticket))
       end
     else
       nil -> conn |> put_status(404) |> Phoenix.Controller.json(%{error: "Ticket not found"})

@@ -11,7 +11,7 @@ defmodule Escalated.Controllers.Agent.TicketController do
   alias Escalated.Rendering.{UIRenderer, UserDirectory}
   alias Escalated.Schemas.{Reply, Ticket}
   alias Escalated.Serializers.TicketSerializer
-  alias Escalated.Services.{AssignmentService, TicketActionRegistry, TicketService}
+  alias Escalated.Services.{TicketActionRegistry, TicketService}
 
   def index(conn, params) do
     agent = conn.assigns[:current_user]
@@ -239,18 +239,19 @@ defmodule Escalated.Controllers.Agent.TicketController do
   def assign(conn, %{"reference" => reference, "agent_id" => agent_id}) do
     user = conn.assigns[:current_user]
 
-    with ticket when not is_nil(ticket) <- TicketService.find(reference),
-         {:ok, _updated} <-
-           AssignmentService.assign(ticket, agent_id, actor_id: user.id) do
-      conn
-      |> put_flash(:info, "Ticket assigned.")
-      |> redirect(to: agent_ticket_path(conn, ticket))
+    with ticket when not is_nil(ticket) <- TicketService.find(reference) do
+      case TicketDesk.assign(ticket, agent_id, actor_id: user.id) do
+        {:ok, _updated} ->
+          conn
+          |> put_flash(:info, "Ticket assigned.")
+          |> redirect(to: agent_ticket_path(conn, ticket))
+
+        {:error, changeset} ->
+          FormResponse.invalid(conn, changeset, agent_ticket_path(conn, ticket))
+      end
     else
       nil ->
         conn |> put_status(404) |> Phoenix.Controller.json(%{error: "Ticket not found"})
-
-      {:error, changeset} ->
-        conn |> put_status(422) |> Phoenix.Controller.json(%{errors: format_errors(changeset)})
     end
   end
 

@@ -17,6 +17,7 @@ defmodule Escalated.Controllers.TicketDesk do
   alias Escalated.Schemas.{CannedResponse, Department, Macro, Reply, Tag}
 
   alias Escalated.Services.{
+    AssignmentService,
     CustomFieldService,
     Followers,
     MacroService,
@@ -59,6 +60,35 @@ defmodule Escalated.Controllers.TicketDesk do
   end
 
   defp queue_extras(_conn, _scope), do: %{}
+
+  @doc """
+  Assigns `ticket` to `agent_id`, or to nobody when that is blank. Someone the
+  ticket cannot be assigned to is an error on `agent_id`. The current assignee
+  changes nothing, also when they are no longer staff.
+  """
+  def assign(ticket, agent_id, opts) when agent_id in [nil, ""],
+    do: AssignmentService.unassign(ticket, opts)
+
+  def assign(ticket, agent_id, opts) do
+    cond do
+      unchanged?(ticket, agent_id) ->
+        {:ok, ticket}
+
+      UserDirectory.assignable?(ticket, agent_id) ->
+        AssignmentService.assign(ticket, agent_id, opts)
+
+      true ->
+        {:error,
+         ticket
+         |> Ecto.Changeset.change()
+         |> Ecto.Changeset.add_error(:agent_id, "cannot be assigned to this ticket")}
+    end
+  end
+
+  defp unchanged?(ticket, id) when is_integer(id) or is_binary(id),
+    do: to_string(ticket.assigned_to) == to_string(id)
+
+  defp unchanged?(_ticket, _id), do: false
 
   @doc "The props both ticket pages read, apart from the scope-specific ones."
   def show_props(conn, ticket) do

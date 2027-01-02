@@ -139,6 +139,29 @@ defmodule Escalated.Tenancy.IsolationTest do
     end)
   end
 
+  test "a ticket can be assigned only to those a write takes", ctx do
+    alias Escalated.Rendering.UserDirectory
+
+    Tenancy.run("a", fn ->
+      assert UserDirectory.assignable?(ctx.ticket_a, ctx.a.id)
+      refute UserDirectory.assignable?(ctx.ticket_a, ctx.b.id)
+
+      # An admin who fails the host's own agent check.
+      Application.put_env(:escalated, :admin_check, fn _ -> true end)
+      Application.put_env(:escalated, :agent_check, fn _ -> false end)
+
+      on_exit(fn ->
+        Enum.each([:admin_check, :agent_check], &Application.delete_env(:escalated, &1))
+      end)
+
+      refute UserDirectory.assignable?(ctx.ticket_a, ctx.a.id)
+
+      assert_raise Tenancy.Error, fn ->
+        Repo.update(change(ctx.ticket_a, assigned_to: ctx.a.id))
+      end
+    end)
+  end
+
   test "foreign loaded structs, forged ownership and moving a primary key cannot write", ctx do
     Tenancy.run("a", fn ->
       for foreign <- [ctx.ticket_b, %{ctx.ticket_b | tenant_id: "a"}] do
