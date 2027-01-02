@@ -62,8 +62,10 @@ defmodule Escalated.Controllers.NewsletterTrackingControllerTest do
   end
 
   test "a link with several parameters opens as written, signed or not", ctx do
-    url = "https://landing.example/page?a=1&b=2&c=it's"
-    html = ~s(<a href="https://landing.example/page?a=1&amp;b=2&#38;c=it&#39;s">Offer</a>)
+    url = "https://landing.example/page?a=1&b=2&c=it's&d=4&e=5"
+
+    html =
+      ~s(<a href="https://landing.example/page?a=1&amp;b=2&#38;c=it&#39;s&#x26;d=4&#038;e=5">Offer</a>)
 
     newsletter =
       ctx.newsletter |> Ecto.Changeset.change(body_markdown: html) |> ctx.repo.update!()

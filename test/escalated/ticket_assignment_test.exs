@@ -115,6 +115,15 @@ defmodule Escalated.TicketAssignmentTest do
     refute UserDirectory.assignable?(ctx.ticket, ctx.agent.id)
   end
 
+  test "a key the host's column is too small for is nobody", ctx do
+    Application.put_env(:escalated, :access_user_resolver, fn _ ->
+      raise DBConnection.EncodeError, "out of range"
+    end)
+
+    on_exit(fn -> Application.delete_env(:escalated, :access_user_resolver) end)
+    refute UserDirectory.assignable?(ctx.ticket, 2_147_483_648)
+  end
+
   test "text that is no UUID is nobody on a host with UUID keys", ctx do
     Application.put_env(:escalated, :user_schema, UuidUser)
 

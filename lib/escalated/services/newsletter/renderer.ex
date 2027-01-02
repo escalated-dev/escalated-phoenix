@@ -12,14 +12,7 @@ defmodule Escalated.Services.Newsletter.Renderer do
   alias Escalated.Services.Newsletter.ClickLink
 
   @allowed_schemes ~w(http https mailto tel)
-  @entities %{
-    "amp" => "&",
-    "lt" => "<",
-    "gt" => ">",
-    "quot" => "\"",
-    "#38" => "&",
-    "#39" => "'"
-  }
+  @entities %{"amp" => "&", "lt" => "<", "gt" => ">", "quot" => "\"", "apos" => "'"}
 
   @doc """
   The HTML of a delivery. Its links go through click tracking, signed for this
@@ -180,10 +173,16 @@ defmodule Escalated.Services.Newsletter.Renderer do
 
   # The address an `href` attribute stands for: `?a=1&amp;b=2` is `?a=1&b=2`.
   defp address(href) do
-    Regex.replace(~r/&(amp|lt|gt|quot|#38|#39);/, href, fn _, name ->
-      Map.fetch!(@entities, name)
+    Regex.replace(~r/&(?:(amp|lt|gt|quot|apos)|#0*(\d{1,3})|#[xX]0*([0-9a-fA-F]{1,2}));/, href, fn
+      _, name, "", "" -> Map.fetch!(@entities, name)
+      whole, "", decimal, "" -> character(whole, String.to_integer(decimal))
+      whole, "", "", hex -> character(whole, String.to_integer(hex, 16))
     end)
   end
+
+  # Visible ASCII only: nothing that could end a header line or hide in an address.
+  defp character(_whole, code) when code in 0x21..0x7E, do: <<code>>
+  defp character(whole, _code), do: whole
 
   defp scheme(href), do: href |> String.split(":", parts: 2) |> hd() |> String.downcase()
 

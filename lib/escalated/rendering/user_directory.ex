@@ -86,13 +86,22 @@ defmodule Escalated.Rendering.UserDirectory do
   so being in one does not decide this.
   """
   def assignable?(ticket, id) when is_integer(id) or (is_binary(id) and id != "") do
-    user = if host_key?(id), do: TicketVisibility.load_user(id)
-
-    (Permissions.agent?(user) or Permissions.admin?(user)) and
-      TicketVisibility.can_assign?(ticket, id)
+    staff?(find_user(id)) and TicketVisibility.can_assign?(ticket, id)
   end
 
   def assignable?(_ticket, _id), do: false
+
+  # With tenancy on, a write takes only someone who passes the agent gate.
+  defp staff?(user) do
+    Permissions.agent?(user) or (not Escalated.Tenancy.enabled?() and Permissions.admin?(user))
+  end
+
+  defp find_user(id) do
+    if host_key?(id), do: TicketVisibility.load_user(id)
+  rescue
+    # A number the column is too small for, such as 2^31 in a 32-bit one.
+    DBConnection.EncodeError -> nil
+  end
 
   @max_integer_key 9_223_372_036_854_775_807
 
