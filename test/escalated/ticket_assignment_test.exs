@@ -8,6 +8,7 @@ defmodule Escalated.TicketAssignmentTest do
   alias Escalated.Rendering.UserDirectory
   alias Escalated.Schemas.{AgentProfile, Ticket}
   alias Escalated.Services.TicketService
+  alias Escalated.Test.Router
 
   setup do
     {:ok, ticket} = TicketService.create(%{subject: "Printer", description: "Jammed"})
@@ -18,6 +19,15 @@ defmodule Escalated.TicketAssignmentTest do
       agent: host_user!(%{name: "Sam", is_agent: true}),
       customer: host_user!(%{name: "Cy"})
     }
+  end
+
+  # The same request without Inertia, as a script sends it.
+  defp post_json(path, user, body) do
+    conn(:post, path, Jason.encode!(body))
+    |> put_req_header("content-type", "application/json")
+    |> init_test_session(%{})
+    |> assign(:current_user, user)
+    |> Router.call(Router.init([]))
   end
 
   defp assignee(ticket), do: Escalated.repo().get!(Ticket, ticket.id).assigned_to
@@ -39,8 +49,13 @@ defmodule Escalated.TicketAssignmentTest do
             %{"a" => 1}
           ] do
         conn = visit(:post, path, ctx.admin, %{"agent_id" => id})
-        assert conn.status == 422
-        assert Jason.decode!(conn.resp_body)["errors"]["agent_id"]
+        # A visit from the page goes back to it with the error for the field.
+        assert conn.status in [302, 303]
+        assert get_session(conn, "inertia_errors")[:agent_id] =~ "cannot be assigned"
+
+        json = post_json(path, ctx.admin, %{"agent_id" => id})
+        assert json.status == 422
+        assert Jason.decode!(json.resp_body)["errors"]["agent_id"]
         assert assignee(ctx.ticket) == ctx.agent.id
       end
 

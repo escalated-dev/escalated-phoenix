@@ -5,7 +5,7 @@ defmodule Escalated.Controllers.Admin.TicketController do
   use Phoenix.Controller, formats: [:html, :json]
   import Plug.Conn
 
-  alias Escalated.Controllers.TicketDesk
+  alias Escalated.Controllers.{FormResponse, TicketDesk}
   alias Escalated.Rendering.{UIRenderer, UserDirectory}
   alias Escalated.Schemas.Department
   alias Escalated.Serializers.TicketSerializer
@@ -117,7 +117,7 @@ defmodule Escalated.Controllers.Admin.TicketController do
           |> redirect(to: admin_ticket_path(conn, ticket))
 
         {:error, cs} ->
-          conn |> put_status(422) |> Phoenix.Controller.json(%{errors: format_errors(cs)})
+          FormResponse.invalid(conn, cs, admin_ticket_path(conn, ticket))
       end
     else
       nil -> conn |> put_status(404) |> Phoenix.Controller.json(%{error: "Ticket not found"})
