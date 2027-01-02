@@ -94,19 +94,24 @@ defmodule Escalated.Rendering.UserDirectory do
 
   def assignable?(_ticket, _id), do: false
 
-  # Whether `id` can be looked up at all: text that is no key of the host's
-  # table raises in the query.
+  @max_integer_key 9_223_372_036_854_775_807
+
+  # Whether `id` can be looked up at all: what is no key of the host's table,
+  # or a number too large for one, raises in the query.
   defp host_key?(id) do
     schema = Escalated.config(:user_schema)
     type = if schema, do: schema.__schema__(:type, :id)
 
     cond do
       is_nil(type) -> true
-      # Any text casts to :binary_id; only a UUID can be looked up.
-      type == :binary_id -> match?({:ok, _}, Ecto.UUID.cast(id))
-      true -> cast_key(schema, id) != []
+      # Any text casts to :binary_id; only a UUID in text form can be looked up.
+      type == :binary_id -> is_binary(id) and match?({:ok, _}, Ecto.UUID.dump(id))
+      true -> schema |> cast_key(id) |> usable_key?()
     end
   end
+
+  defp usable_key?([key]) when is_integer(key), do: abs(key) <= @max_integer_key
+  defp usable_key?(keys), do: keys != []
 
   @doc "A host user struct or map as `%{id, name, email}`."
   def person(user) do

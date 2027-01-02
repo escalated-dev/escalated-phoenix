@@ -29,7 +29,14 @@ defmodule Escalated.TicketAssignmentTest do
       assert visit(:post, path, ctx.admin, %{"agent_id" => ctx.agent.id}).status in [302, 303]
       assert assignee(ctx.ticket) == ctx.agent.id
 
-      for id <- [ctx.customer.id, 999_999, "nobody", %{"a" => 1}] do
+      for id <- [
+            ctx.customer.id,
+            999_999,
+            "nobody",
+            "9223372036854775808",
+            Integer.pow(10, 30),
+            %{"a" => 1}
+          ] do
         conn = visit(:post, path, ctx.admin, %{"agent_id" => id})
         assert conn.status == 422
         assert Jason.decode!(conn.resp_body)["errors"]["agent_id"]
@@ -110,6 +117,8 @@ defmodule Escalated.TicketAssignmentTest do
 
   test "text that is no UUID is nobody on a host with UUID keys", ctx do
     Application.put_env(:escalated, :user_schema, UuidUser)
-    refute UserDirectory.assignable?(ctx.ticket, "nobody")
+
+    for id <- ["nobody", "abcdefghijklmnop", 5],
+        do: refute(UserDirectory.assignable?(ctx.ticket, id))
   end
 end
