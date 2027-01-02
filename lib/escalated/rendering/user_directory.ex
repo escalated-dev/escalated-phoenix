@@ -11,7 +11,9 @@ defmodule Escalated.Rendering.UserDirectory do
   """
   import Ecto.Query, only: [from: 2]
 
+  alias Escalated.Permissions
   alias Escalated.Services.MentionService
+  alias Escalated.TicketVisibility
 
   @agent_limit 500
 
@@ -73,33 +75,36 @@ defmodule Escalated.Rendering.UserDirectory do
   """
   def assignable_agents(ticket) do
     agents()
-    |> Enum.filter(&Escalated.TicketVisibility.can_assign?(ticket, &1.id))
+    |> Enum.filter(&TicketVisibility.can_assign?(ticket, &1.id))
     |> Enum.map(&Map.take(&1, [:id, :name]))
   end
 
   @doc """
-  Whether `ticket` can be assigned to the user with `id`: an agent or admin the
-  ticket is not kept from. The current assignee always passes, so a form that
-  sends it back unchanged is not refused.
+  Whether `ticket` can be assigned to the user with `id`: someone who passes
+  the staff gates (`Escalated.Permissions`) and whom the ticket is not kept
+  from. The pickers above only narrow their list with the columns the host has,
+  so being in one does not decide this.
   """
   def assignable?(ticket, id) when is_integer(id) or (is_binary(id) and id != "") do
-    to_string(id) == to_string(ticket.assigned_to) or
-      (agent?(id) and Escalated.TicketVisibility.can_assign?(ticket, id))
+    user = if host_key?(id), do: TicketVisibility.load_user(id)
+
+    (Permissions.agent?(user) or Permissions.admin?(user)) and
+      TicketVisibility.can_assign?(ticket, id)
   end
 
   def assignable?(_ticket, _id), do: false
 
-  # Asks for the one user: `agents/0` stops at @agent_limit.
-  defp agent?(id) do
-    schema = Escalated.user_schema()
+  # Whether `id` can be looked up at all: text that is no key of the host's
+  # table raises in the query.
+  defp host_key?(id) do
+    schema = Escalated.config(:user_schema)
+    type = if schema, do: schema.__schema__(:type, :id)
 
-    case cast_key(schema, id) do
-      [key] ->
-        from(u in MentionService.restrict_to_agents(schema, schema), where: u.id == ^key)
-        |> Escalated.user_repo().exists?()
-
-      [] ->
-        false
+    cond do
+      is_nil(type) -> true
+      # Any text casts to :binary_id; only a UUID can be looked up.
+      type == :binary_id -> match?({:ok, _}, Ecto.UUID.cast(id))
+      true -> cast_key(schema, id) != []
     end
   end
 

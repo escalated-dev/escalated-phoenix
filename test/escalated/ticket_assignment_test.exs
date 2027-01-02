@@ -6,7 +6,7 @@ defmodule Escalated.TicketAssignmentTest do
   use Escalated.PageCase
 
   alias Escalated.Rendering.UserDirectory
-  alias Escalated.Schemas.Ticket
+  alias Escalated.Schemas.{AgentProfile, Ticket}
   alias Escalated.Services.TicketService
 
   setup do
@@ -52,11 +52,64 @@ defmodule Escalated.TicketAssignmentTest do
     end
   end
 
-  test "the current assignee is accepted, also when they are no longer staff", ctx do
-    ticket = %{ctx.ticket | assigned_to: ctx.customer.id}
-    assert UserDirectory.assignable?(ticket, ctx.customer.id)
+  test "sending the current assignee again changes nothing, also when they left", ctx do
+    repo = Escalated.repo()
+    repo.update!(Ecto.Changeset.change(ctx.ticket, assigned_to: ctx.customer.id))
+    path = "/support/admin/tickets/#{ctx.ticket.reference}/assign"
+
+    assert visit(:post, path, ctx.admin, %{"agent_id" => ctx.customer.id}).status in [302, 303]
+    assert assignee(ctx.ticket) == ctx.customer.id
+    # Only the desk lets that pass: a macro may assign somebody else in between.
+    refute UserDirectory.assignable?(repo.reload!(ctx.ticket), ctx.customer.id)
+  end
+
+  test "blank values are nobody", ctx do
+    for id <- [nil, "", %{}], do: refute(UserDirectory.assignable?(ctx.ticket, id))
+  end
+
+  defmodule PlainUser do
+    @moduledoc "A host without the is_agent and is_admin columns."
+    use Ecto.Schema
+
+    schema "users" do
+      field :name, :string
+      field :email, :string
+    end
+  end
+
+  defmodule UuidUser do
+    @moduledoc false
+    use Ecto.Schema
+
+    @primary_key {:id, :binary_id, autogenerate: true}
+    schema "users" do
+      field :name, :string
+    end
+  end
+
+  test "a host without staff columns: only active staff profiles are accepted", ctx do
+    Application.put_env(:escalated, :user_schema, PlainUser)
     refute UserDirectory.assignable?(ctx.ticket, ctx.customer.id)
-    refute UserDirectory.assignable?(ctx.ticket, nil)
-    refute UserDirectory.assignable?(ctx.ticket, "")
+
+    Escalated.repo().insert!(%AgentProfile{user_id: ctx.agent.id, role: "agent", is_active: true})
+    assert UserDirectory.assignable?(ctx.ticket, ctx.agent.id)
+    assert UserDirectory.assignable?(ctx.ticket, to_string(ctx.agent.id))
+  end
+
+  test "the host's own agent check decides", ctx do
+    Application.put_env(:escalated, :agent_check, &(&1.name == "Cy"))
+    Application.put_env(:escalated, :admin_check, fn _ -> false end)
+
+    on_exit(fn ->
+      Enum.each([:agent_check, :admin_check], &Application.delete_env(:escalated, &1))
+    end)
+
+    assert UserDirectory.assignable?(ctx.ticket, ctx.customer.id)
+    refute UserDirectory.assignable?(ctx.ticket, ctx.agent.id)
+  end
+
+  test "text that is no UUID is nobody on a host with UUID keys", ctx do
+    Application.put_env(:escalated, :user_schema, UuidUser)
+    refute UserDirectory.assignable?(ctx.ticket, "nobody")
   end
 end
