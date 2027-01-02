@@ -77,6 +77,32 @@ defmodule Escalated.Rendering.UserDirectory do
     |> Enum.map(&Map.take(&1, [:id, :name]))
   end
 
+  @doc """
+  Whether `ticket` can be assigned to the user with `id`: an agent or admin the
+  ticket is not kept from. The current assignee always passes, so a form that
+  sends it back unchanged is not refused.
+  """
+  def assignable?(ticket, id) when is_integer(id) or (is_binary(id) and id != "") do
+    to_string(id) == to_string(ticket.assigned_to) or
+      (agent?(id) and Escalated.TicketVisibility.can_assign?(ticket, id))
+  end
+
+  def assignable?(_ticket, _id), do: false
+
+  # Asks for the one user: `agents/0` stops at @agent_limit.
+  defp agent?(id) do
+    schema = Escalated.user_schema()
+
+    case cast_key(schema, id) do
+      [key] ->
+        from(u in MentionService.restrict_to_agents(schema, schema), where: u.id == ^key)
+        |> Escalated.user_repo().exists?()
+
+      [] ->
+        false
+    end
+  end
+
   @doc "A host user struct or map as `%{id, name, email}`."
   def person(user) do
     %{id: Map.get(user, :id), name: display_name(user), email: Map.get(user, :email)}

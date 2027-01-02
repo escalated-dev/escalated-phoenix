@@ -11,7 +11,7 @@ defmodule Escalated.Controllers.Agent.TicketController do
   alias Escalated.Rendering.{UIRenderer, UserDirectory}
   alias Escalated.Schemas.{Reply, Ticket}
   alias Escalated.Serializers.TicketSerializer
-  alias Escalated.Services.{AssignmentService, TicketActionRegistry, TicketService}
+  alias Escalated.Services.{TicketActionRegistry, TicketService}
 
   def index(conn, params) do
     agent = conn.assigns[:current_user]
@@ -240,8 +240,7 @@ defmodule Escalated.Controllers.Agent.TicketController do
     user = conn.assigns[:current_user]
 
     with ticket when not is_nil(ticket) <- TicketService.find(reference),
-         {:ok, _updated} <-
-           AssignmentService.assign(ticket, agent_id, actor_id: user.id) do
+         {:ok, _updated} <- TicketDesk.assign(ticket, agent_id, actor_id: user.id) do
       conn
       |> put_flash(:info, "Ticket assigned.")
       |> redirect(to: agent_ticket_path(conn, ticket))

@@ -133,19 +133,25 @@ defmodule Escalated.Services.TwoFactorService do
       pending ->
         case verify_and_consume(pending, code) do
           {:ok, consumed} ->
-            consumed
-            |> Ecto.Changeset.change(
-              is_enabled: true,
-              verified_at: DateTime.utc_now() |> DateTime.truncate(:second)
-            )
-            |> repo().update!()
-
-            {:ok, consumed.recovery_codes || []}
+            # Another setup may have replaced this one since it was read.
+            if mark_confirmed(consumed),
+              do: {:ok, consumed.recovery_codes || []},
+              else: {:error, :no_pending}
 
           :error ->
             {:error, :invalid_code}
         end
     end
+  end
+
+  defp mark_confirmed(%TwoFactor{id: id}) do
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    {count, _} =
+      from(t in TwoFactor, where: t.id == ^id and t.is_enabled == false)
+      |> repo().update_all(set: [is_enabled: true, verified_at: now, updated_at: now])
+
+    count == 1
   end
 
   @doc "Removes every enrolment of the user with `user_id`. Returns how many."

@@ -775,6 +775,34 @@ defmodule Escalated.TwoFactorEnforcementTest do
     assert TwoFactorService.confirmed_for(agent)
   end
 
+  test "confirming a setup that was replaced meanwhile finds no pending setup" do
+    agent = staff!(:agent)
+    {:ok, _} = TwoFactorService.setup(agent)
+    pending = TwoFactorService.pending_for(agent)
+    {:ok, secret} = Base.decode32(pending.secret, padding: false)
+    source = TwoFactor.__schema__(:source)
+    test = self()
+
+    # Removes the setup right after its code was accepted.
+    :telemetry.attach(
+      "replace-meanwhile",
+      repo().config()[:telemetry_prefix] ++ [:query],
+      fn _, _, meta, _ ->
+        if self() == test and meta.source == source and meta.query =~ "last_used_step" and
+             meta.query =~ ~r/^UPDATE/ and is_nil(Process.put(:replaced_meanwhile, true)) do
+          TwoFactorService.remove(agent.id)
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach("replace-meanwhile") end)
+
+    assert {:error, :no_pending} = TwoFactorService.confirm(agent, totp(secret))
+    assert Process.get(:replaced_meanwhile)
+    refute TwoFactorService.confirmed_for(agent)
+  end
+
   test "disabling refuses a code that was already used" do
     on!()
     agent = staff!(:agent)

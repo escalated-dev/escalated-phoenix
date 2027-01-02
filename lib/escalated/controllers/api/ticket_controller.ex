@@ -357,12 +357,7 @@ defmodule Escalated.Controllers.Api.TicketController do
   def assign(conn, _), do: invalid(conn, "agent_id")
 
   defp assignable?(_, nil), do: true
-
-  defp assignable?(ticket, id) when is_integer(id) or is_binary(id) do
-    Enum.any?(UserDirectory.assignable_agents(ticket), &(to_string(&1.id) == to_string(id)))
-  end
-
-  defp assignable?(_, _), do: false
+  defp assignable?(ticket, id), do: UserDirectory.assignable?(ticket, id)
 
   defp forbidden(conn), do: conn |> put_status(403) |> json(%{message: "Permission denied."})
 
